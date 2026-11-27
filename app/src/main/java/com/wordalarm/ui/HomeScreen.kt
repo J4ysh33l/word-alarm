@@ -8,16 +8,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.wordalarm.PlaceholderWord
 import com.wordalarm.Screen
 import com.wordalarm.alarm.AlarmScheduler
 import com.wordalarm.data.Prefs
+import com.wordalarm.data.Word
+import com.wordalarm.data.WordRepository
 import com.wordalarm.speech.ModelStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
+import java.time.LocalDate
 import java.util.Date
 
 @Composable
@@ -30,9 +35,27 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
     val models = ModelStore(context).completeModels()
     val perms = rememberPermissionStatus()
     val scope = rememberCoroutineScope()
+    // Opening the app gives today's word; tomorrow morning's alarm asks for it.
+    val today by produceState<Result<Word>?>(null) {
+        value = withContext(Dispatchers.IO) { runCatching { WordRepository(context).wordForDay(LocalDate.now()) } }
+    }
 
     ScreenScaffold(title = "Word Alarm", onBack = null) {
-        Text("Today's word (placeholder): ${PlaceholderWord.WORD}", style = MaterialTheme.typography.titleMedium)
+        val w = today?.getOrNull()
+        when {
+            today == null -> Text("Loading today's word…")
+            w == null -> Text("Couldn't load the word list: ${today?.exceptionOrNull()?.message}", color = MaterialTheme.colorScheme.error)
+            else -> {
+                Text("Today's word · tier ${w.tier}", style = MaterialTheme.typography.labelLarge)
+                Text(w.word, style = MaterialTheme.typography.headlineMedium)
+                Text(listOfNotNull(w.pos, w.ipa).joinToString("  "), style = MaterialTheme.typography.bodyMedium)
+                Text(w.meaning, style = MaterialTheme.typography.bodyLarge)
+                Text("“${w.example}”", style = MaterialTheme.typography.bodyMedium)
+                Text("Synonyms: " + w.synonyms.joinToString(), style = MaterialTheme.typography.bodyMedium)
+                Text("Origin: " + w.etymology, style = MaterialTheme.typography.bodySmall)
+                Text("Tomorrow's alarm will ask for a sentence using this word.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
 
         val a = alarm
         val alarmText = when {

@@ -27,9 +27,10 @@ object SentenceRule {
             }
     }
 
-    fun check(sentence: String, keyword: String): Result {
+    /** [extraForms]: the word's dataset forms, which cover irregular ones (run -> ran) the rules miss. */
+    fun check(sentence: String, keyword: String, extraForms: Collection<String> = emptyList()): Result {
         val words = tokenize(sentence)
-        val forms = inflections(keyword)
+        val forms = inflections(keyword).let { if (it.isEmpty()) it else it + extraForms.map { f -> f.lowercase() } }
         val found = forms.isNotEmpty() && words.any { stripPossessive(it) in forms }
         return Result(
             passed = found && words.size >= MIN_WORDS,

@@ -1,6 +1,6 @@
 # Word dataset
 
-`words.db` is the offline word list the app bundles (SQLite, `PRAGMA user_version = 1`, ~3.5 MB).
+`assets/words.db` is the offline word list the app bundles (SQLite, `PRAGMA user_version = 1`, ~1.5 MB).
 Each row is one word with a meaning, an example sentence from the same sense, its origin, IPA (when Wiktionary has it),
 inflected forms, 2–3 synonyms, its Zipf frequency and a rarity `tier` (1 = useful but under-used … 5 = rare/hard).
 The tier is the points multiplier.
@@ -43,8 +43,8 @@ python -m venv .venv
 .venv\Scripts\python -m pip install wordfreq nltk
 .venv\Scripts\python -c "import nltk; nltk.download('wordnet')"
 curl.exe -L -o kaikki-en.jsonl.gz https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz   # ~509 MB
-.venv\Scripts\python build_words.py kaikki-en.jsonl.gz words.db
-.venv\Scripts\python apply_review.py words.db review.json
+.venv\Scripts\python build_words.py kaikki-en.jsonl.gz assets\words.db
+.venv\Scripts\python apply_review.py assets\words.db review.json
 .venv\Scripts\python -m unittest test_build_words test_apply_review
 ```
 
@@ -60,7 +60,7 @@ CREATE TABLE words (
   zipf REAL NOT NULL, tier INTEGER NOT NULL
 );
 ```
-To ship it, copy `words.db` to `app/src/main/assets/` and open it with Room's `createFromAsset("words.db")`. The Room entity must match this schema exactly.
+The app bundles `dataset/assets/words.db` directly (`app/build.gradle.kts` adds that folder as an assets source). `WordRepository` copies it to app storage after each install or update, and opens it read-only. A rebuild here is picked up by the next app build with no copying step.
 
 ## Attribution
 - Wiktionary content via [kaikki.org](https://kaikki.org) / wiktextract: CC BY-SA 4.0.

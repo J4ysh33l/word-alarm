@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.core.content.ContextCompat
-import com.wordalarm.PlaceholderWord
 import com.wordalarm.WordAlarmApp
 import com.wordalarm.speech.AudioRecorder
 import com.wordalarm.speech.ModelKind
@@ -225,7 +224,7 @@ fun BenchmarkScreen(onBack: () -> Unit) {
                 enabled = micOk && !running,
                 onClick = { Benchmark.record(context, Benchmark.Clip.SHORT) },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Record short sentence (e.g. use \"${PlaceholderWord.WORD}\")") }
+            ) { Text("Record short sentence") }
         }
 
         Button(

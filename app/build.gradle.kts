@@ -66,6 +66,13 @@ android {
         compose = true
     }
 
+    // words.db is built by dataset/build_words.py + apply_review.py; bundle it straight from there.
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(rootProject.file("dataset/assets"))
+        }
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = false
