@@ -3,6 +3,7 @@ package com.wordalarm.alarm
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.wordalarm.audio.OpusWriter
 import com.wordalarm.data.Prefs
 import com.wordalarm.data.SessionRepository
 import com.wordalarm.data.WordRepository
@@ -92,7 +93,7 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.update { it.copy(recording = false, transcribing = true) }
             // Kept for the evening Gemini feedback; the latest attempt (the passing one, if any) wins.
-            withContext(Dispatchers.IO) { runCatching { AudioRecorder.writeWav(alarmClipFile(getApplication()), samples) } }
+            withContext(Dispatchers.IO) { runCatching { saveAlarmClip(getApplication(), samples) } }
             val text = when (val r = OnDeviceRecognizer.transcribe(getApplication(), samples)) {
                 is OnDeviceRecognizer.Result.Text -> r.text
                 is OnDeviceRecognizer.Result.Unavailable -> {
@@ -155,8 +156,21 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        /** This morning's alarm sentence audio (16 kHz mono WAV). */
-        fun alarmClipFile(context: android.content.Context, day: LocalDate = LocalDate.now()) =
-            File(context.filesDir, "recordings/alarm-$day.wav")
+        private fun base(context: android.content.Context, day: LocalDate) = File(context.filesDir, "recordings/alarm-$day")
+
+        /** Saves this morning's alarm sentence as Opus (WAV if the phone can't encode Opus). */
+        fun saveAlarmClip(context: android.content.Context, samples: FloatArray, day: LocalDate = LocalDate.now()) {
+            val b = base(context, day)
+            val pcm = ShortArray(samples.size) { (samples[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
+            if (OpusWriter.write(File("$b.ogg"), pcm, AudioRecorder.SAMPLE_RATE)) {
+                File("$b.wav").delete()
+            } else {
+                AudioRecorder.writeWav(File("$b.wav"), samples)
+            }
+        }
+
+        /** The alarm sentence saved on [day], or null. */
+        fun alarmClip(context: android.content.Context, day: LocalDate): File? =
+            listOf("ogg", "wav").map { File("${base(context, day)}.$it") }.firstOrNull { it.exists() }
     }
 }

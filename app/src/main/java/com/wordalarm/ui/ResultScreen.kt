@@ -53,7 +53,12 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
         val s = session ?: run { Text("Loading…"); return@ScreenScaffold }
         Text("${s.word} (tier ${s.tier})" + if (s.reviews.isEmpty()) "" else " + ${s.reviews.joinToString()}",
             style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = { playClip(s.clip) }) { Text("▶ Play my clip") }
+        val clipExists = java.io.File(s.clip).exists()
+        if (clipExists) {
+            OutlinedButton(onClick = { playClip(s.clip) }) { Text("▶ Play my clip") }
+        } else {
+            Text("Recording deleted.", style = MaterialTheme.typography.bodySmall)
+        }
 
         if (!s.scored) {
             Text(
@@ -89,6 +94,39 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
 
         Text("Pitch", style = MaterialTheme.typography.titleMedium)
         PitchGraph(s.pitch, s.monotone)
+
+        if (s.scored && clipExists) {
+            ConfirmButton(
+                label = "Delete this recording",
+                question = "Delete the audio of this clip? The score and feedback stay. This can't be undone.",
+            ) {
+                scope.launch {
+                    withContext(Dispatchers.IO) { SessionRepository(context).deleteRecording(day) }
+                    reload++
+                }
+            }
+        }
+    }
+}
+
+/** A red outlined button that asks before doing [onConfirm]. */
+@Composable
+fun ConfirmButton(label: String, question: String, onConfirm: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = { asking = true },
+        modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+    ) { Text(label) }
+    if (asking) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = false },
+            text = { Text(question) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { asking = false; onConfirm() }) { Text("Delete") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
     }
 }
 

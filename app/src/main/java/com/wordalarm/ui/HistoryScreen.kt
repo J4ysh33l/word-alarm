@@ -10,6 +10,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,7 +43,9 @@ private data class History(
 fun HistoryScreen(onBack: () -> Unit, onOpen: (LocalDate) -> Unit) {
     val context = LocalContext.current
     val playClip = rememberClipPlayer()
-    val history by produceState<History?>(null) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var reload by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val history by produceState<History?>(null, reload) {
         value = withContext(Dispatchers.IO) {
             val repo = SessionRepository(context)
             val sessions = repo.all()
@@ -96,6 +100,18 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (LocalDate) -> Unit) {
                 Modifier.fillMaxWidth().clickable { onOpen(s.day) }.padding(vertical = 8.dp),
             )
             HorizontalDivider()
+        }
+
+        if (h.sessions.isNotEmpty() || h.points != 0) {
+            ConfirmButton(
+                label = "Delete all history",
+                question = "Delete every session, score, recording, streak and badge? Words you've had stay used. This can't be undone.",
+            ) {
+                scope.launch {
+                    withContext(Dispatchers.IO) { SessionRepository(context).clearHistory() }
+                    reload++
+                }
+            }
         }
     }
 }

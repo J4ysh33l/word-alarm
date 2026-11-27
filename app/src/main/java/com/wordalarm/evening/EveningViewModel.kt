@@ -96,7 +96,7 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
         val clip = if (OpusWriter.write(ogg, pcm, rate)) ogg else File(dir, "evening-${plan.day}.wav").also {
             AudioRecorder.writeWav(it, samples, rate) // this phone can't encode Opus
         }
-        val alarm = AlarmViewModel.alarmClipFile(app, plan.day).takeIf { it.exists() }
+        val alarm = AlarmViewModel.alarmClip(app, plan.day)
         SessionRepository(app).saveRecording(plan, clip.path, alarm?.path, pitch, mono)
     }
 

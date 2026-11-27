@@ -10,7 +10,6 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
-import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.VibrationAttributes
@@ -139,15 +138,7 @@ class AlarmService : Service() {
         }
         player?.start()
         val pattern = VibrationEffect.createWaveform(longArrayOf(0, 800, 600), 0)
-        if (Build.VERSION.SDK_INT >= 33) {
-            vibrator().vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator().vibrate(
-                pattern,
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
-            )
-        }
+        vibrator().vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
     }
 
     /** Pauses sound and vibration so the microphone hears the user, not the alarm. */

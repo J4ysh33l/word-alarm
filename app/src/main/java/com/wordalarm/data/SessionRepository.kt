@@ -144,6 +144,28 @@ class SessionRepository(context: Context) {
         })
     }
 
+    /** Deletes a scored session's audio; the score and feedback stay. */
+    fun deleteRecording(day: LocalDate) {
+        get(day)?.takeIf { it.scored }?.let { java.io.File(it.clip).delete() }
+    }
+
+    /**
+     * Deletes every session, score, review schedule entry, emergency dismiss and recording.
+     * Words already given stay used, so they won't repeat.
+     */
+    fun clearHistory() {
+        db.beginTransaction()
+        try {
+            db.delete("sessions", null, null)
+            db.delete("reviews", null, null)
+            db.delete("breaks", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        java.io.File(app.filesDir, "recordings").deleteRecursively()
+    }
+
     fun completedDays(): Set<LocalDate> = db.strings("SELECT day FROM sessions").map(LocalDate::parse).toSet()
     fun breakDays(): Set<LocalDate> = db.strings("SELECT day FROM breaks").map(LocalDate::parse).toSet()
     fun breakCount(): Int = db.rawQuery("SELECT COUNT(*) FROM breaks", null).use { it.moveToFirst(); it.getInt(0) }

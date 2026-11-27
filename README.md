@@ -12,7 +12,8 @@ This first slice proves the riskiest parts on the real phone:
 - After 3 failed spoken attempts a text box appears, and the typed sentence is checked with the same rule.
 - **Emergency dismiss** is always visible. After a confirmation it stops the alarm, breaks the streak and costs 50 points.
 - Speech-to-text uses **Android's on-device recognizer**, fed the audio the app recorded, so nothing leaves the phone and nothing has to be downloaded into the app. If the phone has no on-device recognizer or it fails, the alarm goes straight to the typed sentence, so it always works.
-- The alarm sentence is saved as `files/recordings/alarm-<date>.wav` for the evening Gemini feedback.
+- The alarm sentence is saved as `files/recordings/alarm-<date>.ogg` (Opus) for the evening Gemini feedback.
+- Results and Progress screens can delete one recording or the whole history (with a confirmation).
 - A bundled 2,703-word list gives a new word each day (see `dataset/`), with a ▶ button that plays Gemini-made audio of the word and its example sentence (Android text-to-speech until that audio exists).
 - **Settings → Gemini**: save, test or remove your API key (encrypted with Android Keystore). Word audio for the next 7 words is made in one TTS call about once a week.
 - **Evening session**: record up to a minute using today's word and up to 2 review words, due by 2 a.m. The clip is saved as Opus with a local pitch graph, then scored by Gemini (usage, fluency, confidence + written feedback incl. accent); keywords and points are computed on the phone.

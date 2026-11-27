@@ -46,7 +46,7 @@ fun readPermissionStatus(context: Context): PermissionStatus {
     fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
     val nm = context.getSystemService(NotificationManager::class.java)
     val fsi = if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true
-    val notif = if (Build.VERSION.SDK_INT >= 33) granted(Manifest.permission.POST_NOTIFICATIONS) else nm.areNotificationsEnabled()
+    val notif = granted(Manifest.permission.POST_NOTIFICATIONS)
     return PermissionStatus(
         mic = granted(Manifest.permission.RECORD_AUDIO),
         notifications = notif,
@@ -89,11 +89,7 @@ fun OnboardingScreen(onBack: () -> Unit) {
             status.mic && status.notifications,
             "Needed to hear your sentence and show the alarm.",
         ) {
-            val perms = buildList {
-                add(Manifest.permission.RECORD_AUDIO)
-                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            launcher.launch(perms.toTypedArray())
+            launcher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
         }
 
         Column {
