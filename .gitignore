@@ -1,0 +1,34 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local config
+local.properties
+*.keystore
+*.jks
+
+# Generated APKs / bundles
+*.apk
+*.aab
+*.ap_
+*.dex
+output-metadata.json
+
+# Downloaded at build time (see app/build.gradle.kts)
+app/libs/*.aar
+
+# Model files are imported on the phone, never committed
+*.onnx
+
+# OS
+.DS_Store
+Thumbs.db
