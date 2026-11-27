@@ -3,7 +3,6 @@ package com.wordalarm.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.wordalarm.data.Prefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,7 +20,7 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                AlarmScheduler.apply(context, Prefs(context).alarmNow())
+                AlarmScheduler.rearmAll(context)
             } finally {
                 pending.finish()
             }

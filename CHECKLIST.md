@@ -36,32 +36,31 @@ Matches [`SPEC.md`](SPEC.md). Tick items as they land.
 - [x] Model order: `gemini-3.8-flash-tts` → `gemini-3.8-flash-lite-tts` → `gemini-3.1-flash-tts-preview` → `gemini-2.5-flash-preview-tts`
 - [x] Play button on the home screen; Android `TextToSpeech` reads "word. sentence" when there's no saved audio
 
-## 4. Evening session
-- [ ] Per-weekday reminder time, 2 a.m. deadline
-- [ ] Word screen adds word forms + audio
-- [ ] 1-minute recording, saved as Opus
-- [ ] Up to 2 review words by spaced repetition
-- [ ] Missed deadline: word carries over, streak resets
-- [ ] Offline: save the clip, queue scoring, don't touch the streak
+## 4. Evening session (done 2026-11-27)
+- [x] Per-weekday reminder notification (inexact, skipped if today's clip is done), 2 a.m. deadline via session days
+- [x] Word card with forms, IPA, synonyms, origin and audio
+- [x] 1-minute recording (min 10 s), saved as Ogg Opus (WAV fallback)
+- [x] Up to 2 review words by spaced repetition (doubling intervals)
+- [x] Missed deadline: word carries over; streak resets (computed from session days)
+- [x] Offline: clip saved, scored later by the background job
 
-## 5. Scoring
-- [ ] One Gemini call per evening: evening clip + alarm sentence audio → transcript, Usage+grammar (40), Fluency (20), Confidence (10), written feedback (all parts + voice clarity, consistency, accent, better phrasings; alarm sentence feedback-only)
-- [ ] Model order: `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-2.5-flash-lite`
-- [ ] Keywords (30) computed locally from the transcript × rarity tier (unit-tested)
-- [ ] Streak counter, streak multiplier up to 2×, emergency-dismiss points penalty
-- [ ] Local pitch graph of the clip with monotone stretches highlighted (offline, no points; pitch tracker unit-tested)
-- [ ] Results screen with scores and feedback
+## 5. Scoring (done 2026-11-27, not yet tried with a real key)
+- [x] One Gemini call per unscored evening (clip + that morning's alarm sentence), oldest first; "Score now" button too
+- [x] Keywords (30) local from the transcript; points = base × tier × streak multiplier + review bonus (unit-tested)
+- [x] Streak counter, multiplier up to 2× (day 11), emergency dismiss = streak break + 50 points
+- [x] Local pitch graph with monotone stretches shaded (pitch tracker unit-tested)
+- [x] Results screen: points breakdown, all feedback incl. clarity/consistency/accent, alarm feedback, transcript
 
-## 6. Schedule
-- [ ] Alarm times per weekday, days switchable off, one-off overrides
+## 6. Schedule (done 2026-11-27)
+- [x] Alarm times per weekday, days switchable off, one-off date overrides (unit-tested)
+- [x] Evening reminder times per weekday; everything re-armed on save, boot, app start and after each alarm
 
-## 7. History and progress
-- [ ] Sessions, scores, streaks, review schedule in `progress.db`
-- [ ] Badges, weekly stats chart, "first vs latest" clip playback
+## 7. History and progress (done 2026-11-27)
+- [x] Sessions, scores, streaks, review schedule and dismisses in `progress.db`
+- [x] Badges, weekly score chart (8 weeks) with words per week and average fluency, "first vs latest" playback, session list
 
-## 8. Alarm review fixes still relevant
-- [ ] Failed attempts and alarm volume are lost if the process dies
-- (The "model reloads on each alarm" nit goes away with sherpa-onnx.)
+## 8. Alarm review fixes (done 2026-11-27)
+- [x] Failed attempts and the user's original alarm volume are saved, so a killed process doesn't reset them
 
 ## On the phone (you)
 - [ ] Install; check lock-screen takeover, mic in the foreground service, Motorola battery behaviour

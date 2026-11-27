@@ -5,36 +5,34 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.wordalarm.MainActivity
-import com.wordalarm.data.AlarmSettings
-import java.util.Calendar
+import com.wordalarm.data.Prefs
+import com.wordalarm.data.Schedule
+import com.wordalarm.evening.Reminder
+import java.time.LocalDateTime
+import java.time.ZoneId
 
-/** Arms the single daily alarm with [AlarmManager.setAlarmClock]. */
+/** Arms the next morning alarm with [AlarmManager.setAlarmClock]. */
 object AlarmScheduler {
     private const val REQUEST_FIRE = 1
     private const val REQUEST_SHOW = 2
 
-    /** Next time [hour]:[minute] occurs strictly after [now]. */
-    fun nextTrigger(hour: Int, minute: Int, now: Long = System.currentTimeMillis()): Long {
-        val cal = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        if (cal.timeInMillis <= now) cal.add(Calendar.DAY_OF_YEAR, 1)
-        return cal.timeInMillis
-    }
-
-    /** Arms or cancels according to [settings]. Returns the trigger time, or null if disabled. */
-    fun apply(context: Context, settings: AlarmSettings): Long? {
-        if (!settings.enabled) {
+    /** Arms the next alarm in [schedule], or cancels if every day is off. Returns the trigger time. */
+    fun apply(context: Context, schedule: Schedule): Long? {
+        val next = schedule.nextAlarm(LocalDateTime.now())
+        if (next == null) {
             cancel(context)
             return null
         }
-        val at = nextTrigger(settings.hour, settings.minute)
+        val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         scheduleAt(context, at)
         return at
+    }
+
+    /** Re-arms the alarm and the evening reminder from saved settings. */
+    suspend fun rearmAll(context: Context) {
+        val schedule = Prefs(context).scheduleNow()
+        apply(context, schedule)
+        Reminder.schedule(context, schedule)
     }
 
     fun scheduleAt(context: Context, triggerAtMillis: Long) {

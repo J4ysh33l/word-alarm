@@ -1,0 +1,40 @@
+package com.wordalarm.audio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
+
+class PitchTest {
+    private val rate = 16_000
+
+    private fun tone(sec: Double, hz: (Double) -> Double): FloatArray {
+        var phase = 0.0
+        return FloatArray((sec * rate).toInt()) { i ->
+            phase += 2 * PI * hz(i.toDouble() / rate) / rate
+            // A few harmonics, like a voice, so the octave check is exercised.
+            (0.3 * sin(phase) + 0.15 * sin(2 * phase) + 0.08 * sin(3 * phase)).toFloat()
+        }
+    }
+
+    @Test fun findsSteadyPitch() {
+        val c = Pitch.contour(tone(2.0) { 180.0 }, rate)
+        val voiced = c.filter { it > 0 }
+        assertTrue(voiced.size > c.size * 0.8)
+        voiced.forEach { assertEquals(180.0, it.toDouble(), 6.0) }
+    }
+
+    @Test fun silenceIsUnvoiced() {
+        assertTrue(Pitch.contour(FloatArray(rate * 2), rate).all { it == 0f })
+    }
+
+    @Test fun flatToneIsMonotoneButAGlideIsNot() {
+        val flat = Pitch.monotone(Pitch.contour(tone(5.0) { 150.0 }, rate))
+        assertEquals(1, flat.size)
+        assertTrue(flat[0].second - flat[0].first >= 3)
+        // Pitch swinging 120..240 Hz once a second: lively intonation.
+        val lively = Pitch.monotone(Pitch.contour(tone(5.0) { t -> 180 + 60 * sin(2 * PI * t) }, rate))
+        assertTrue(lively.isEmpty())
+    }
+}

@@ -7,8 +7,8 @@ The **alarm works fully offline**. Evening scoring and word audio come from Gemi
 ### Evening session (the only scored event)
 - Reminder at a per-weekday time set by the user; can be completed until a fixed **2 a.m.** deadline.
 - Shows the word: meaning, origin, 3 synonyms, IPA, word forms (tense, plural/singular, spelling variants), and its pre-generated audio (see *Word audio*).
-- User records a **1-minute spoken clip** using today's word plus **up to 2 extra review words** (3 keywords max).
-- Extra words are past words picked by spaced repetition.
+- User records a **1-minute spoken clip** (at least 10 s) using today's word plus **up to 2 extra review words** (3 keywords max).
+- Extra words are past words picked by spaced repetition: a word enters review 2 days after its session; each time it is used its interval doubles (max 60 days), and if it is skipped it comes back the next day. The 2 most overdue words are picked.
 - Recording before the deadline is what counts. If the phone is offline, the clip is saved and scored when the network is back; the streak is not affected by the wait.
 - Missed deadline: the word carries over (no new word until it is completed) and the streak resets.
 
@@ -17,7 +17,7 @@ The **alarm works fully offline**. Evening scoring and word audio come from Gemi
 - Stops only when the user says one correct sentence containing **yesterday's main word**.
 - Speech check is **fully offline**: Android's on-device speech recognizer (`SpeechRecognizer.createOnDeviceSpeechRecognizer`, Android 12+) → transcript → the existing local word check (`SentenceRule`: the word or one of its forms, minimum length).
 - If the phone has no on-device recognizer, or after 3 failed spoken attempts, the user may type the sentence instead.
-- An emergency dismiss is always available; it costs the streak and a points penalty.
+- An emergency dismiss is always available; it costs the streak and **50 points**.
 - If yesterday was missed, the alarm uses the last learned word.
 - The alarm sentence audio is kept and sent with that day's evening Gemini call for **feedback only, no points**.
 
@@ -33,8 +33,10 @@ One Gemini call per evening receives the evening clip (and the morning alarm sen
 
 - **Written feedback** (no points) on every part above, plus **voice clarity, consistency and accent**, and better phrasings.
 - **Pitch graph** (local, works offline, no points): the clip's pitch contour computed on the phone and drawn after recording, with monotone stretches highlighted.
-- **Rarity:** 5 tiers set by word frequency, multiplier 1×–5×. Each day's tier is random, with no level gating. Extra words add their own tier-weighted points.
-- **Streak multiplier** up to 2×.
+- **Keywords (30):** today's word 20, each review word 5, counted in Gemini's transcript (word forms count).
+- **Rarity:** 5 tiers set by word frequency, multiplier 1×–5×. Each day's tier is random, with no level gating.
+- **Streak multiplier:** 1.0× on day 1, +0.1× per extra day, capped at 2.0× (day 11).
+- **Day points** = base (0–100) × main word's tier × streak multiplier, plus 5 × tier for each review word used. The streak used is the one as of that day, so a clip scored late (offline) gets the same points.
 - **Badges** (e.g. 30-day streak, 100 words learned).
 - **Weekly stats chart** (score trend, words learned, average fluency).
 - All clips kept as compressed Opus (~0.5 MB each), with a "first vs latest" playback.

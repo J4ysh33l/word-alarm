@@ -3,7 +3,6 @@ package com.wordalarm.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import java.io.File
 import java.time.LocalDate
@@ -30,22 +29,12 @@ data class Word(
 class WordRepository(context: Context) {
     private val app = context.applicationContext
     private val words: SQLiteDatabase by lazy { openWords() }
-    private val progress = object : SQLiteOpenHelper(app, "progress.db", null, 2) {
-        override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE daily (day TEXT PRIMARY KEY NOT NULL, word TEXT NOT NULL)")
-            createQueue(db)
-        }
+    private val progress = ProgressDb.get(app)
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if (oldVersion < 2) createQueue(db)
-        }
-
-        // Upcoming main words, picked ahead so their audio can be made in one weekly call.
-        private fun createQueue(db: SQLiteDatabase) =
-            db.execSQL("CREATE TABLE queue (pos INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL UNIQUE)")
-    }
-
-    /** The word given on [day]. Assigns a new, never-used word if that day has none yet. */
+    /**
+     * The word given on session day [day]. If that day has none yet: the previous word again if its
+     * evening session was never done (carry-over), otherwise the next queued word or a fresh one.
+     */
     @Synchronized
     fun wordForDay(day: LocalDate): Word {
         val db = progress.writableDatabase
@@ -53,9 +42,16 @@ class WordRepository(context: Context) {
             .use { if (it.moveToFirst()) it.getString(0) else null }
         existing?.let { load(it) }?.let { return it }
 
-        // No word yet, or the stored word was dropped from a newer dataset: next queued word, else a fresh one.
+        val carried = if (existing != null) null else db.rawQuery(
+            "SELECT d.word FROM daily d WHERE d.day < ? AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.day = d.day) " +
+                "AND d.day = (SELECT MAX(day) FROM daily WHERE day < ?)",
+            arrayOf(day.toString(), day.toString()),
+        ).use { if (it.moveToFirst()) it.getString(0) else null }?.takeIf { load(it) != null }
+
+        // Otherwise (or if the stored word was dropped from a newer dataset): next queued word, else a fresh one.
         val used = column(db, "SELECT word FROM daily").toSet()
-        val picked = column(db, "SELECT word FROM queue ORDER BY pos").firstOrNull { it !in used && load(it) != null }
+        val picked = carried
+            ?: column(db, "SELECT word FROM queue ORDER BY pos").firstOrNull { it !in used && load(it) != null }
             ?: pickNew(used)
         db.delete("queue", "word = ?", arrayOf(picked))
         db.insertWithOnConflict(
@@ -106,7 +102,7 @@ class WordRepository(context: Context) {
         return wordForDay(today.minusDays(1))
     }
 
-    private fun load(word: String): Word? =
+    fun load(word: String): Word? =
         words.rawQuery(
             "SELECT word, pos, ipa, meaning, example, etymology, synonyms, forms, tier FROM words WHERE word = ?",
             arrayOf(word),

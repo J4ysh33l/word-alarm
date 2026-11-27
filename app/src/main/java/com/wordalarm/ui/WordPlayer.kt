@@ -51,3 +51,22 @@ fun rememberWordPlayer(): (Word) -> Unit {
         }
     }
 }
+
+/** Plays an audio file (a saved clip); playing another stops the previous one. */
+@Composable
+fun rememberClipPlayer(): (String) -> Unit {
+    val holder = remember { arrayOfNulls<MediaPlayer>(1) }
+    DisposableEffect(Unit) { onDispose { holder[0]?.release() } }
+    return remember {
+        { path: String ->
+            holder[0]?.release()
+            holder[0] = runCatching {
+                MediaPlayer().apply {
+                    setDataSource(path)
+                    prepare()
+                    start()
+                }
+            }.getOrNull()
+        }
+    }
+}

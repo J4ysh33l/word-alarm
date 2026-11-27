@@ -1,88 +1,83 @@
 package com.wordalarm.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.wordalarm.Screen
 import com.wordalarm.alarm.AlarmScheduler
-import com.wordalarm.data.Prefs
+import com.wordalarm.data.Session
+import com.wordalarm.data.SessionDay
+import com.wordalarm.data.SessionRepository
 import com.wordalarm.data.Word
-import com.wordalarm.data.WordRepository
+import com.wordalarm.evening.WordCard
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.Date
 
+private data class HomeData(val day: LocalDate, val word: Word, val session: Session?, val streak: Int, val points: Int)
+
 @Composable
-fun HomeScreen(onNavigate: (Screen) -> Unit) {
+fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) {
     val context = LocalContext.current
-    val prefs = Prefs(context)
-    val alarm by prefs.alarm.collectAsState(initial = null)
-    val streakBroken by prefs.streakBroken.collectAsState(initial = false)
-    val lastEmergency by prefs.lastEmergencyDismiss.collectAsState(initial = 0L)
-    val perms = rememberPermissionStatus()
-    val scope = rememberCoroutineScope()
+    val perms = rememberPermissionStatus() // also refreshes this screen on resume
     val play = rememberWordPlayer()
-    // Opening the app gives today's word; tomorrow morning's alarm asks for it.
-    val today by produceState<Result<Word>?>(null) {
-        value = withContext(Dispatchers.IO) { runCatching { WordRepository(context).wordForDay(LocalDate.now()) } }
+    val data by produceState<Result<HomeData>?>(null, perms) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val repo = SessionRepository(context)
+                val day = SessionDay.of(LocalDateTime.now())
+                HomeData(day, repo.plan(day).word, repo.get(day), repo.streak(day), repo.totalPoints())
+            }
+        }
     }
 
     ScreenScaffold(title = "Word Alarm", onBack = null) {
-        val w = today?.getOrNull()
+        val d = data?.getOrNull()
         when {
-            today == null -> Text("Loading today's word…")
-            w == null -> Text("Couldn't load the word list: ${today?.exceptionOrNull()?.message}", color = MaterialTheme.colorScheme.error)
+            data == null -> Text("Loading today's word…")
+            d == null -> Text("Couldn't load the word list: ${data?.exceptionOrNull()?.message}", color = MaterialTheme.colorScheme.error)
             else -> {
-                Text("Today's word · tier ${w.tier}", style = MaterialTheme.typography.labelLarge)
-                Text(w.word, style = MaterialTheme.typography.headlineMedium)
-                Text(listOfNotNull(w.pos, w.ipa).joinToString("  "), style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = { play(w) }) { Text("▶ Play pronunciation") }
-                Text(w.meaning, style = MaterialTheme.typography.bodyLarge)
-                Text("“${w.example}”", style = MaterialTheme.typography.bodyMedium)
-                Text("Synonyms: " + w.synonyms.joinToString(), style = MaterialTheme.typography.bodyMedium)
-                Text("Origin: " + w.etymology, style = MaterialTheme.typography.bodySmall)
+                Text("Streak ${d.streak} · ${d.points} points", style = MaterialTheme.typography.titleMedium)
+                Text("Today's word", style = MaterialTheme.typography.labelLarge)
+                WordCard(d.word, onPlay = { play(d.word) })
+                if (d.session == null) {
+                    Button(onClick = { onNavigate(Screen.EVENING) }, Modifier.fillMaxWidth().height(56.dp)) {
+                        Text("Start evening session (due 2 a.m.)")
+                    }
+                } else {
+                    Text(
+                        d.session.total?.let { "Done today: $it points." } ?: "Done today. Waiting for the score.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    OutlinedButton(onClick = { onOpenResult(d.day) }, Modifier.fillMaxWidth()) { Text("See today's results") }
+                }
                 Text("Tomorrow's alarm will ask for a sentence using this word.", style = MaterialTheme.typography.bodySmall)
             }
         }
 
-        val a = alarm
-        val alarmText = when {
-            a == null -> "…"
-            !a.enabled -> "Alarm off"
-            else -> {
-                val next = AlarmScheduler.nextScheduled(context)
-                "Alarm at %02d:%02d".format(a.hour, a.minute) +
-                    (next?.let { "\nNext: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) } ?: "")
-            }
-        }
-        Text(alarmText)
+        val next = AlarmScheduler.nextScheduled(context)
+        Text(
+            next?.let { "Next alarm: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) }
+                ?: "No alarm set. Turn on days in Settings.",
+        )
         if (!perms.allOk) {
             Text("Setup incomplete: some permissions are missing.", color = MaterialTheme.colorScheme.error)
         }
-        if (streakBroken) {
-            Text(
-                "Streak broken by emergency dismiss on " +
-                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(lastEmergency)),
-                color = MaterialTheme.colorScheme.error,
-            )
-            OutlinedButton(onClick = { scope.launch { prefs.clearStreakBroken() } }) {
-                Text("Reset streak_broken flag (debug)")
-            }
-        }
 
+        Button(onClick = { onNavigate(Screen.HISTORY) }, Modifier.fillMaxWidth()) { Text("Progress & history") }
+        Button(onClick = { onNavigate(Screen.SETTINGS) }, Modifier.fillMaxWidth()) { Text("Settings & schedule") }
         Button(onClick = { onNavigate(Screen.ONBOARDING) }, Modifier.fillMaxWidth()) { Text("Setup & permissions") }
-        Button(onClick = { onNavigate(Screen.SETTINGS) }, Modifier.fillMaxWidth()) { Text("Settings") }
     }
 }

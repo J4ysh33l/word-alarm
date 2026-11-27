@@ -3,7 +3,10 @@ package com.wordalarm
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import com.wordalarm.audio.WordAudioJob
+import com.wordalarm.alarm.AlarmScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class WordAlarmApp : Application() {
     override fun onCreate() {
@@ -20,10 +23,17 @@ class WordAlarmApp : Application() {
             setBypassDnd(true)
         }
         nm.createNotificationChannel(channel)
-        WordAudioJob.ensureScheduled(this)
+        nm.createNotificationChannel(
+            NotificationChannel(REMINDER_CHANNEL_ID, "Evening reminder", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = "Reminds you to record today's clip." },
+        )
+        SyncJob.ensureScheduled(this)
+        // Keeps the alarm and evening reminder armed after installs and updates, before Settings is ever opened.
+        CoroutineScope(Dispatchers.IO).launch { runCatching { AlarmScheduler.rearmAll(this@WordAlarmApp) } }
     }
 
     companion object {
         const val ALARM_CHANNEL_ID = "alarm"
+        const val REMINDER_CHANNEL_ID = "reminder"
     }
 }

@@ -1,10 +1,12 @@
 package com.wordalarm
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -12,39 +14,67 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.fillMaxSize
 import com.wordalarm.alarm.AlarmActivity
 import com.wordalarm.alarm.AlarmService
+import com.wordalarm.evening.EveningScreen
 import com.wordalarm.ui.AppTheme
+import com.wordalarm.ui.HistoryScreen
 import com.wordalarm.ui.HomeScreen
 import com.wordalarm.ui.OnboardingScreen
+import com.wordalarm.ui.ResultScreen
 import com.wordalarm.ui.SettingsScreen
+import java.time.LocalDate
 
-enum class Screen { HOME, ONBOARDING, SETTINGS }
+enum class Screen { HOME, ONBOARDING, SETTINGS, EVENING, RESULT, HISTORY }
 
 class MainActivity : ComponentActivity() {
+    // Set by the evening reminder notification.
+    private var openEvening by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        openEvening = intent.getBooleanExtra(EXTRA_OPEN_EVENING, false)
         setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
-                    val back = { screen = Screen.HOME }
-                    BackHandler(enabled = screen != Screen.HOME) { back() }
+                    var resultDay by rememberSaveable { mutableStateOf("") }
+                    var resultBack by rememberSaveable { mutableStateOf(Screen.HOME) }
+                    if (openEvening) {
+                        screen = Screen.EVENING
+                        openEvening = false
+                    }
+                    val home = { screen = Screen.HOME }
+                    val openResult = { day: LocalDate, from: Screen -> resultDay = day.toString(); resultBack = from; screen = Screen.RESULT }
+                    BackHandler(enabled = screen != Screen.HOME) {
+                        screen = if (screen == Screen.RESULT) resultBack else Screen.HOME
+                    }
                     when (screen) {
-                        Screen.HOME -> HomeScreen(onNavigate = { screen = it })
-                        Screen.ONBOARDING -> OnboardingScreen(onBack = back)
-                        Screen.SETTINGS -> SettingsScreen(onBack = back)
+                        Screen.HOME -> HomeScreen(onNavigate = { screen = it }, onOpenResult = { openResult(it, Screen.HOME) })
+                        Screen.ONBOARDING -> OnboardingScreen(onBack = home)
+                        Screen.SETTINGS -> SettingsScreen(onBack = home)
+                        Screen.EVENING -> EveningScreen(onBack = home, onResult = { openResult(it, Screen.HOME) })
+                        Screen.RESULT -> ResultScreen(LocalDate.parse(resultDay), onBack = { screen = resultBack })
+                        Screen.HISTORY -> HistoryScreen(onBack = home, onOpen = { openResult(it, Screen.HISTORY) })
                     }
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_EVENING, false)) openEvening = true
+    }
+
     override fun onResume() {
         super.onResume()
         // If the alarm is ringing, opening the app leads straight back to the alarm.
         if (AlarmService.ringing.value) startActivity(AlarmActivity.intent(this))
+    }
+
+    companion object {
+        const val EXTRA_OPEN_EVENING = "open_evening"
     }
 }

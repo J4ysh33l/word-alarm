@@ -177,7 +177,7 @@ private fun AlarmScreen(
         AlertDialog(
             onDismissRequest = { showConfirm = false },
             title = { Text("Emergency dismiss?") },
-            text = { Text("This stops the alarm without the sentence and breaks your streak.") },
+            text = { Text("This stops the alarm without the sentence, breaks your streak and costs ${com.wordalarm.data.Points.EMERGENCY_PENALTY} points.") },
             confirmButton = {
                 TextButton(onClick = { showConfirm = false; onEmergency() }) { Text("Dismiss and break streak") }
             },

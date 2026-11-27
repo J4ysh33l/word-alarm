@@ -1,4 +1,4 @@
-package com.wordalarm.audio
+package com.wordalarm
 
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -8,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.PersistableBundle
 import android.util.Log
+import com.wordalarm.audio.WordAudio
+import com.wordalarm.evening.ScoringSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,21 +18,26 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
- * Daily check (network required) that keeps audio ready for the upcoming words. It only calls
- * Gemini when audio is running low, so in practice that is about once a week. Platform
- * JobScheduler instead of WorkManager: same constraints, no extra dependency.
+ * Network work, run when online: scores unscored evening clips, and keeps audio ready for the
+ * upcoming words (it only calls TTS when audio runs low, so about once a week). Runs daily, and
+ * right away after a recording or a key change. Platform JobScheduler instead of WorkManager:
+ * same constraints, no extra dependency.
  */
-class WordAudioJob : JobService() {
+class SyncJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var running: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
         val force = params.extras.getBoolean(EXTRA_FORCE, false)
         running = scope.launch {
-            val result = runCatching { WordAudio.sync(applicationContext, force) }
+            val scoring = runCatching { ScoringSync.run(applicationContext) }
+                .getOrElse { ScoringSync.Result.Done(0, listOf(it.toString()), retryLater = true) }
+            val audio = runCatching { WordAudio.sync(applicationContext, force) }
                 .getOrElse { WordAudio.SyncResult.Failed(listOf(it.toString()), retryLater = true) }
-            Log.i(TAG, "Word audio: $result")
-            jobFinished(params, result is WordAudio.SyncResult.Failed && result.retryLater)
+            Log.i(TAG, "Scoring: $scoring; word audio: $audio")
+            val retry = (scoring is ScoringSync.Result.Done && scoring.retryLater) ||
+                (audio is WordAudio.SyncResult.Failed && audio.retryLater)
+            jobFinished(params, retry)
         }
         return true
     }
@@ -41,13 +48,13 @@ class WordAudioJob : JobService() {
     }
 
     companion object {
-        private const val TAG = "WordAudioJob"
+        private const val TAG = "SyncJob"
         private const val DAILY_ID = 1001
         private const val NOW_ID = 1002
         private const val EXTRA_FORCE = "force"
 
         private fun builder(context: Context, id: Int) =
-            JobInfo.Builder(id, ComponentName(context, WordAudioJob::class.java))
+            JobInfo.Builder(id, ComponentName(context, SyncJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setBackoffCriteria(TimeUnit.MINUTES.toMillis(30), JobInfo.BACKOFF_POLICY_EXPONENTIAL)
 
@@ -58,9 +65,9 @@ class WordAudioJob : JobService() {
             js.schedule(builder(context, DAILY_ID).setPeriodic(TimeUnit.DAYS.toMillis(1)).setPersisted(true).build())
         }
 
-        /** Makes audio for every upcoming word that lacks it, as soon as there is a network. */
-        fun runNow(context: Context) {
-            val extras = PersistableBundle().apply { putBoolean(EXTRA_FORCE, true) }
+        /** Runs as soon as there is a network. [forceAudio]: make audio for every upcoming word lacking it. */
+        fun runNow(context: Context, forceAudio: Boolean = false) {
+            val extras = PersistableBundle().apply { putBoolean(EXTRA_FORCE, forceAudio) }
             context.getSystemService(JobScheduler::class.java).schedule(builder(context, NOW_ID).setExtras(extras).build())
         }
     }

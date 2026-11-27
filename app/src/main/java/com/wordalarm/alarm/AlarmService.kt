@@ -20,6 +20,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.wordalarm.WordAlarmApp
+import com.wordalarm.data.Prefs
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -156,7 +158,11 @@ class AlarmService : Service() {
 
     private fun forceAlarmVolume() {
         val am = getSystemService(AudioManager::class.java)
-        savedAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+        // If the process died while ringing, the stream is still at max: keep the user's original level.
+        val prefs = Prefs(this)
+        savedAlarmVolume = runBlocking { prefs.savedAlarmVolume() } ?: am.getStreamVolume(AudioManager.STREAM_ALARM).also {
+            runBlocking { prefs.setSavedAlarmVolume(it) }
+        }
         am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
     }
 
@@ -168,6 +174,7 @@ class AlarmService : Service() {
             getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, it, 0)
         }
         savedAlarmVolume = null
+        runBlocking { Prefs(this@AlarmService).setSavedAlarmVolume(null) }
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
         micEnabled = false

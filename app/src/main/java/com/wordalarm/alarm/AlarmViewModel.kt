@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wordalarm.data.Prefs
+import com.wordalarm.data.SessionRepository
 import com.wordalarm.data.WordRepository
 import com.wordalarm.rule.SentenceRule
 import com.wordalarm.speech.AudioRecorder
@@ -62,6 +63,11 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
                 else it.copy(keyword = AlarmUiState.FALLBACK_WORD, meaning = AlarmUiState.FALLBACK_MEANING)
             }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            // Survives the process being killed mid-alarm, so the typed fallback doesn't reset.
+            val attempts = prefs.alarmAttempts(LocalDate.now())
+            _state.update { it.copy(failedAttempts = maxOf(it.failedAttempts, attempts)) }
+        }
         if (!OnDeviceRecognizer.available(app)) {
             _state.update { it.copy(recognizerStatus = "No offline speech recognizer on this phone. Type your sentence.", noRecognizer = true) }
         }
@@ -110,6 +116,7 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
                         lastMessage = result.reason,
                     )
                 }
+                prefs.setAlarmAttempts(LocalDate.now(), _state.value.failedAttempts)
                 AlarmService.send(getApplication(), AlarmService.ACTION_RESUME_SOUND)
             }
         }
@@ -133,7 +140,7 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
 
     fun emergencyDismiss() {
         viewModelScope.launch {
-            prefs.recordEmergencyDismiss()
+            withContext(Dispatchers.IO) { runCatching { SessionRepository(getApplication()).recordBreak() } }
             finishAlarm()
         }
     }
