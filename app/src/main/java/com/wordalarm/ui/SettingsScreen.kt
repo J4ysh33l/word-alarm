@@ -1,6 +1,18 @@
 package com.wordalarm.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -30,26 +42,37 @@ import org.json.JSONObject
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenSetup: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     var message by remember { mutableStateOf<String?>(null) }
 
     ScreenScaffold(title = "Settings", onBack = onBack) {
+        GeminiKeySection(prefs)
+
         ScheduleEditor(prefs)
 
-        Text("Testing", style = MaterialTheme.typography.titleMedium)
+        SectionTitle("Setup")
+        LinkRow(
+            icon = Icons.Filled.Build,
+            title = "Setup & permissions",
+            detail = "Microphone, lock-screen alarm, battery, offline speech",
+            onClick = onOpenSetup,
+        )
+
+        SectionTitle("Testing")
         OutlinedButton(
             onClick = {
                 AlarmScheduler.scheduleAt(context, System.currentTimeMillis() + 30_000)
                 message = "Test alarm in 30 seconds. Lock the phone to try the lock-screen takeover. " +
                     "This replaces the next scheduled alarm until it fires, then the schedule is re-armed."
             },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Ring a test alarm in 30 seconds") }
-        message?.let { Text(it) }
-
-        GeminiKeySection(prefs)
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
+            Icon(AppIcons.Alarm, null, Modifier.size(18.dp))
+            Text("Ring a test alarm in 30 seconds", Modifier.padding(start = 8.dp))
+        }
+        message?.let { Text(it, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -61,12 +84,20 @@ private fun GeminiKeySection(prefs: Prefs) {
     var input by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
 
-    Text("Gemini", style = MaterialTheme.typography.titleMedium)
-    Text(
-        if (hasKey) "API key saved (encrypted on this phone). Evening scoring and word audio use it."
-        else "No API key yet. Evening clips are recorded but not scored until you add one.",
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    SectionTitle("Gemini")
+    Group {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(
+            if (hasKey) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+            null,
+            tint = if (hasKey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        )
+        Text(
+            if (hasKey) "API key saved, encrypted on this phone. Evening scoring and word audio use it."
+            else "No API key yet. Evening clips are recorded but not scored until you add one.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
     OutlinedTextField(
         value = input,
         onValueChange = { input = it },
@@ -74,8 +105,9 @@ private fun GeminiKeySection(prefs: Prefs) {
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
     )
-    Row {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = {
                 scope.launch {
@@ -86,15 +118,15 @@ private fun GeminiKeySection(prefs: Prefs) {
                 }
             },
             enabled = input.isNotBlank(),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).height(52.dp),
         ) { Text("Save key") }
         OutlinedButton(
             onClick = { scope.launch { prefs.setGeminiKey(""); status = "Key removed." } },
             enabled = hasKey,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).height(52.dp),
         ) { Text("Remove") }
     }
-    OutlinedButton(
+    FilledTonalButton(
         onClick = {
             status = "Testing…"
             scope.launch {
@@ -102,17 +134,18 @@ private fun GeminiKeySection(prefs: Prefs) {
             }
         },
         enabled = hasKey,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(52.dp),
     ) { Text("Test key") }
-    OutlinedButton(
+    FilledTonalButton(
         onClick = {
             SyncJob.runNow(context, forceAudio = true)
             status = "Making word audio for the next ${WordAudio.BATCH} words in the background (needs a network)."
         },
         enabled = hasKey,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(52.dp),
     ) { Text("Make word audio now") }
-    status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
 }
 
 /** One tiny text call through the scoring model list. */

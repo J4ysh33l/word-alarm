@@ -1,0 +1,29 @@
+package com.wordalarm.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/** The few icons material-icons-core lacks, drawn on Material's 24-unit grid. */
+object AppIcons {
+    private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .addPath(addPathNodes(path), fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd)
+        .build()
+
+    val Mic = icon(
+        "Mic",
+        "M12,2a3,3 0 0,0 -3,3v6a3,3 0 0,0 6,0V5a3,3 0 0,0 -3,-3z" +
+            "M19,11h-1.7c0,3 -2.5,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.4 2.7,6.2 6,6.7V21h2v-3.3c3.3,-0.5 6,-3.3 6,-6.7z",
+    )
+    val Stop = icon("Stop", "M7,7h10v10H7z")
+    val Alarm = icon(
+        "Alarm",
+        "M12,5a8,8 0 1,1 0,16a8,8 0 1,1 0,-16zM12,6.9a6.1,6.1 0 1,0 0,12.2a6.1,6.1 0 1,0 0,-12.2z" +
+            "M11.2,9h1.6v4.1l3,1.8l-0.8,1.3L11.2,14z" +
+            "M7.9,2.6L9,3.9L4.4,7.7L3.3,6.4z M16.1,2.6L20.7,6.4L19.6,7.7L15,3.9z",
+    )
+    val Chart = icon("Chart", "M5,13h3v7H5z M10.5,8h3v12h-3z M16,4h3v16h-3z")
+}

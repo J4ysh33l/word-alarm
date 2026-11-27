@@ -13,7 +13,17 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +80,7 @@ fun rememberPermissionStatus(): PermissionStatus {
 
 @SuppressLint("BatteryLife")
 @Composable
-fun OnboardingScreen(onBack: () -> Unit) {
+fun OnboardingScreen(onBack: () -> Unit, onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val onResume = rememberPermissionStatus()
@@ -82,7 +92,13 @@ fun OnboardingScreen(onBack: () -> Unit) {
     var speechStatus by remember { mutableStateOf<String?>(null) }
 
     ScreenScaffold(title = "Setup & permissions", onBack = onBack) {
-        Text("Grant everything below so the alarm can ring on the lock screen and hear you.")
+        Text(
+            "Grant everything below so the alarm can ring on the lock screen and hear you.",
+            Modifier.padding(start = 4.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Group(spacing = 0.dp, padding = 8.dp) {
 
         Row(
             "Microphone and notifications",
@@ -90,18 +106,6 @@ fun OnboardingScreen(onBack: () -> Unit) {
             "Needed to hear your sentence and show the alarm.",
         ) {
             launcher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
-        }
-
-        Column {
-            Text("Offline speech", style = MaterialTheme.typography.titleMedium)
-            Text(
-                speechStatus ?: "The alarm uses Android's on-device recognizer. Check that your language is downloaded.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            OutlinedButton(
-                onClick = { OnDeviceRecognizer.checkLanguage(context) { speechStatus = it } },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Check / download offline speech") }
         }
 
         Row(
@@ -136,33 +140,54 @@ fun OnboardingScreen(onBack: () -> Unit) {
         Row(
             "Gemini API key",
             hasKey,
-            "Needed for evening scoring and word audio (not for the alarm). Add it under Settings → Gemini.",
-            action = null,
+            "Needed for evening scoring and word audio (not for the alarm). It's entered inside this app, in Settings.",
+            action = onOpenSettings,
         )
+        }
 
-        Button(
+        SectionTitle("Offline speech")
+        Group {
+            Text(
+                speechStatus ?: "The alarm uses Android's on-device recognizer. Check that your language is downloaded.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FilledTonalButton(
+                onClick = { OnDeviceRecognizer.checkLanguage(context) { speechStatus = it } },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("Check / download offline speech") }
+        }
+
+        OutlinedButton(
             onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)) },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Open app settings") }
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text("Open Android app info") }
 
         Text(
             "Motorola tip: also check Settings → Battery → App battery usage → Word Alarm → Unrestricted.",
-            style = MaterialTheme.typography.bodySmall,
+            Modifier.padding(start = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
 @Composable
 private fun Row(title: String, ok: Boolean, detail: String, action: (() -> Unit)?) {
-    Column {
-        Text(
-            (if (ok) "✓ " else "✗ ") + title,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+    val c = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.Row(
+        Modifier.fillMaxWidth().padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(
+            if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+            contentDescription = if (ok) "Done" else "Needs attention",
+            tint = if (ok) c.primary else c.error,
         )
-        Text(detail, style = MaterialTheme.typography.bodyMedium)
-        if (action != null && !ok) {
-            Button(onClick = action, modifier = Modifier.fillMaxWidth()) { Text("Fix") }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
+        if (action != null && !ok) FilledTonalButton(onClick = action) { Text("Fix") }
     }
 }

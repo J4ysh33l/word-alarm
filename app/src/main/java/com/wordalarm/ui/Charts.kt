@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,9 +30,9 @@ fun PitchGraph(contour: FloatArray, monotone: List<Pair<Int, Int>>) {
     val lo = voiced.min().toDouble()
     val hi = maxOf(voiced.max().toDouble(), lo * 1.5)
     val line = MaterialTheme.colorScheme.primary
-    val shade = MaterialTheme.colorScheme.error.copy(alpha = 0.18f)
+    val shade = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
     Column {
-        Canvas(Modifier.fillMaxWidth().height(140.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(160.dp)) {
             val dx = size.width / contour.size
             fun y(hz: Float) = (size.height * (1 - (ln(hz / lo) / ln(hi / lo)))).toFloat()
             monotone.forEach { (s, e) ->
@@ -40,12 +41,13 @@ fun PitchGraph(contour: FloatArray, monotone: List<Pair<Int, Int>>) {
             }
             for (i in 1 until contour.size) {
                 val a = contour[i - 1]; val b = contour[i]
-                if (a > 0 && b > 0) drawLine(line, Offset((i - 1) * dx, y(a)), Offset(i * dx, y(b)), strokeWidth = 4f)
-                else if (b > 0) drawCircle(line, 2.5f, Offset(i * dx, y(b)))
+                if (a > 0 && b > 0) drawLine(line, Offset((i - 1) * dx, y(a)), Offset(i * dx, y(b)), strokeWidth = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                else if (b > 0) drawCircle(line, 1.5.dp.toPx(), Offset(i * dx, y(b)))
             }
         }
         Text(
-            "%.0f–%.0f Hz over %d s".format(lo, hi, contour.size / Pitch.POINTS_PER_SEC) +
+            modifier = Modifier.padding(top = 8.dp),
+            text = "%.0f–%.0f Hz over %d s".format(lo, hi, contour.size / Pitch.POINTS_PER_SEC) +
                 if (monotone.isEmpty()) ". No long monotone stretches." else ". Shaded: monotone stretches (${monotone.size}).",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -59,19 +61,20 @@ fun WeeklyChart(weeks: List<WeekStat>) {
     val bar = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.outlineVariant
     Column {
-        Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(140.dp)) {
             val slot = size.width / weeks.size
             weeks.forEachIndexed { i, w ->
                 val h = ((w.avgTotal ?: 0.0) / max * size.height).toFloat().coerceAtLeast(2f)
-                drawRect(
+                drawRoundRect(
                     if (w.avgTotal == null) empty else bar,
-                    Offset(i * slot + slot * 0.15f, size.height - h),
-                    Size(slot * 0.7f, h),
+                    Offset(i * slot + slot * 0.2f, size.height - h),
+                    Size(slot * 0.6f, h),
+                    androidx.compose.ui.geometry.CornerRadius(slot * 0.15f),
                 )
             }
         }
         val fmt = DateTimeFormatter.ofPattern("d MMM")
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             weeks.forEach { w ->
                 Text(
                     "${w.weekStart.format(fmt)}\n${w.avgTotal?.let { "%.0f".format(it) } ?: "–"} pts\n${w.words} w",

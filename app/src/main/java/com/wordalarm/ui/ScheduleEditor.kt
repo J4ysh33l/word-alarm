@@ -1,6 +1,9 @@
 package com.wordalarm.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
@@ -59,32 +62,48 @@ fun ScheduleEditor(prefs: Prefs) {
     val s = draft ?: run { Text("Loading…"); return }
     val days = DayOfWeek.entries.map { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
 
-    Text("Morning alarm", style = MaterialTheme.typography.titleMedium)
-    s.alarm.forEachIndexed { i, t ->
-        DayRow(days[i], t, onToggle = { draft = s.copy(alarm = s.alarm.replace(i, t.copy(enabled = it))) }) {
-            editing = "alarm" to i.toLong()
+    SectionTitle("Morning alarm")
+    Group(spacing = 0.dp, padding = 8.dp) {
+        s.alarm.forEachIndexed { i, t ->
+            DayRow(days[i], t, onToggle = { draft = s.copy(alarm = s.alarm.replace(i, t.copy(enabled = it))) }) {
+                editing = "alarm" to i.toLong()
+            }
         }
     }
 
-    Text("One-off changes", style = MaterialTheme.typography.titleSmall)
-    s.overrides.toSortedMap().forEach { (date, t) ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "$date  " + if (t.enabled) "%02d:%02d".format(t.hour, t.minute) else "no alarm",
-                Modifier.weight(1f),
-            )
-            TextButton(onClick = { editing = "override" to date.toEpochDay() }) { Text("Edit") }
-            TextButton(onClick = { draft = s.copy(overrides = s.overrides - date) }) { Text("Remove") }
+    SectionTitle("One-off changes")
+    Group(spacing = 4.dp, padding = 12.dp) {
+        s.overrides.toSortedMap().forEach { (date, t) ->
+            Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (t.enabled) "%02d:%02d".format(t.hour, t.minute) else "No alarm",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { editing = "override" to date.toEpochDay() }) { Text("Edit") }
+                TextButton(onClick = { draft = s.copy(overrides = s.overrides - date) }) { Text("Remove") }
+            }
+        }
+        OutlinedButton(onClick = { pickingDate = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Text("Change the alarm for one date")
         }
     }
-    OutlinedButton(onClick = { pickingDate = true }, modifier = Modifier.fillMaxWidth()) {
-        Text("Change the alarm for one date")
-    }
 
-    Text("Evening reminder (session due by 2 a.m.)", style = MaterialTheme.typography.titleMedium)
-    s.evening.forEachIndexed { i, t ->
-        DayRow(days[i], t, onToggle = { draft = s.copy(evening = s.evening.replace(i, t.copy(enabled = it))) }) {
-            editing = "evening" to i.toLong()
+    SectionTitle("Evening reminder")
+    Text(
+        "The session is due by 2 a.m.",
+        Modifier.padding(start = 4.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Group(spacing = 0.dp, padding = 8.dp) {
+        s.evening.forEachIndexed { i, t ->
+            DayRow(days[i], t, onToggle = { draft = s.copy(evening = s.evening.replace(i, t.copy(enabled = it))) }) {
+                editing = "evening" to i.toLong()
+            }
         }
     }
 
@@ -99,9 +118,9 @@ fun ScheduleEditor(prefs: Prefs) {
                 } ?: "Saved. No alarm is on."
             }
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(56.dp),
     ) { Text("Save schedule") }
-    message?.let { Text(it) }
+    message?.let { Text(it, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium) }
 
     if (pickingDate) {
         val state = rememberDatePickerState()
@@ -154,10 +173,14 @@ fun ScheduleEditor(prefs: Prefs) {
 
 @Composable
 private fun DayRow(label: String, t: DayTime, onToggle: (Boolean) -> Unit, onEdit: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.width(56.dp))
-        TextButton(onClick = onEdit, enabled = t.enabled, modifier = Modifier.weight(1f)) {
-            Text("%02d:%02d".format(t.hour, t.minute))
+    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(56.dp), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = onEdit, enabled = t.enabled, modifier = Modifier.weight(1f).height(56.dp)) {
+            Text(
+                "%02d:%02d".format(t.hour, t.minute),
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.headlineSmall,
+            )
         }
         Switch(checked = t.enabled, onCheckedChange = onToggle)
     }

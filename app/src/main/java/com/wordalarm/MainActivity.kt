@@ -52,8 +52,8 @@ class MainActivity : ComponentActivity() {
                     }
                     when (screen) {
                         Screen.HOME -> HomeScreen(onNavigate = { screen = it }, onOpenResult = { openResult(it, Screen.HOME) })
-                        Screen.ONBOARDING -> OnboardingScreen(onBack = home)
-                        Screen.SETTINGS -> SettingsScreen(onBack = home)
+                        Screen.ONBOARDING -> OnboardingScreen(onBack = home, onOpenSettings = { screen = Screen.SETTINGS })
+                        Screen.SETTINGS -> SettingsScreen(onBack = home, onOpenSetup = { screen = Screen.ONBOARDING })
                         Screen.EVENING -> EveningScreen(onBack = home, onResult = { openResult(it, Screen.HOME) })
                         Screen.RESULT -> ResultScreen(LocalDate.parse(resultDay), onBack = { screen = resultBack })
                         Screen.HISTORY -> HistoryScreen(onBack = home, onOpen = { openResult(it, Screen.HISTORY) })

@@ -4,16 +4,14 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,14 +20,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.wordalarm.data.Word
+import com.wordalarm.ui.Group
+import com.wordalarm.ui.LevelWave
+import com.wordalarm.ui.Notice
+import com.wordalarm.ui.PlayButton
+import com.wordalarm.ui.RecordButton
 import com.wordalarm.ui.ScreenScaffold
+import com.wordalarm.ui.SectionTitle
+import com.wordalarm.ui.WordDetails
+import com.wordalarm.ui.WordHero
+import com.wordalarm.ui.clock
 import com.wordalarm.ui.rememberWordPlayer
+import com.wordalarm.ui.timeLeft
 import java.time.LocalDate
 
 @Composable
@@ -43,67 +51,95 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
     LaunchedEffect(state.savedDay) { state.savedDay?.let(onResult) }
+    val c = MaterialTheme.colorScheme
 
-    ScreenScaffold(title = "Evening session", onBack = onBack) {
+    ScreenScaffold(title = "Tonight's session", onBack = onBack) {
         val plan = state.plan
         when {
-            state.loadError != null -> Text("Couldn't load today's word: ${state.loadError}", color = MaterialTheme.colorScheme.error)
-            plan == null -> Text("Loading…")
+            state.loadError != null -> Notice("Couldn't load today's word: ${state.loadError}")
+            plan == null -> Text("Loading…", color = c.onSurfaceVariant)
             else -> {
-                Text("${plan.day} · due by 2:00 a.m.", style = MaterialTheme.typography.labelLarge)
-                WordCard(plan.word, onPlay = { play(plan.word) })
-                if (plan.reviews.isNotEmpty()) {
-                    Text("Also use these review words", style = MaterialTheme.typography.titleMedium)
-                    plan.reviews.forEach { r ->
-                        Text("${r.word} (${r.pos}): ${r.meaning}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+                Text(timeLeft(plan.day), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                WordHero(plan.word, onPlay = { play(plan.word) })
+
                 if (state.alreadyDone) {
-                    Text("You've already recorded today's clip.", style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = { onResult(plan.day) }, Modifier.fillMaxWidth()) { Text("See results") }
+                    Group {
+                        Text("You've already recorded tonight's clip.", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = { onResult(plan.day) }, Modifier.fillMaxWidth()) { Text("See results") }
+                    }
+                    WordDetails(plan.word)
                     return@ScreenScaffold
                 }
-                Text(
-                    "Speak for up to a minute using the keyword" + (if (plan.reviews.isEmpty()) "." else "s above.") +
-                        " Talk naturally: tell a story, describe your day, argue a point.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                when {
-                    !micGranted -> Button(onClick = { askMic.launch(Manifest.permission.RECORD_AUDIO) }, Modifier.fillMaxWidth()) {
-                        Text("Allow microphone")
+
+                if (plan.reviews.isNotEmpty()) {
+                    SectionTitle("Also use")
+                    Group(spacing = 16.dp) {
+                        plan.reviews.forEach { r ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(r.word, style = MaterialTheme.typography.titleLarge)
+                                    Text("${r.pos} · ${r.meaning}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                                }
+                                PlayButton({ play(r) }, "Play ${r.word}", size = 44.dp)
+                            }
+                        }
                     }
-                    state.recording -> {
-                        Text("Recording… %.0f / %d s".format(state.seconds, EveningUiState.MAX_SECONDS))
-                        LinearProgressIndicator(progress = { state.seconds / EveningUiState.MAX_SECONDS }, Modifier.fillMaxWidth())
-                        LinearProgressIndicator(progress = { state.level.coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
-                        Button(onClick = vm::stop, Modifier.fillMaxWidth().height(64.dp)) { Text("Finish") }
-                    }
-                    state.saving -> {
-                        Text("Saving and analysing pitch…")
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                    else -> Button(onClick = vm::record, Modifier.fillMaxWidth().height(64.dp)) { Text("Start recording") }
                 }
-                state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+                // The recorder.
+                Group(color = c.surfaceContainer, padding = 24.dp, spacing = 16.dp) {
+                    Text(
+                        "Speak for up to a minute using " + (if (plan.reviews.isEmpty()) "the word" else "all the words") +
+                            ". Tell a story, describe your day, argue a point.",
+                        Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        "${clock(state.seconds)} / ${clock(EveningUiState.MAX_SECONDS.toFloat())}",
+                        Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.displayMedium,
+                        color = if (state.recording) c.onSurface else c.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    LevelWave(state.level, state.recording)
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        when {
+                            !micGranted -> Button(onClick = { askMic.launch(Manifest.permission.RECORD_AUDIO) }, Modifier.height(56.dp)) {
+                                Text("Allow microphone")
+                            }
+                            state.saving -> {
+                                Text("Saving and analysing pitch…", style = MaterialTheme.typography.bodyLarge)
+                                LinearProgressIndicator(Modifier.fillMaxWidth().height(6.dp))
+                            }
+                            else -> {
+                                RecordButton(
+                                    recording = state.recording,
+                                    level = state.level,
+                                    onClick = if (state.recording) vm::stop else vm::record,
+                                    label = if (state.recording) "Finish recording" else "Start recording",
+                                )
+                                Text(
+                                    when {
+                                        !state.recording -> "Tap to start"
+                                        state.seconds < EveningUiState.MIN_SECONDS -> "Keep going: at least ${EveningUiState.MIN_SECONDS} s"
+                                        else -> "Tap to finish"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = c.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                state.message?.let { Notice(it) }
+
+                SectionTitle("About the word")
+                WordDetails(plan.word)
             }
         }
     }
 }
 
-@Composable
-fun WordCard(w: Word, onPlay: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Tier ${w.tier}", style = MaterialTheme.typography.labelLarge)
-            Text(w.word, style = MaterialTheme.typography.headlineMedium)
-            Text(listOfNotNull(w.pos, w.ipa).joinToString("  "), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = onPlay) { Text("▶ Play pronunciation") }
-            Text(w.meaning, style = MaterialTheme.typography.bodyLarge)
-            Text("“${w.example}”", style = MaterialTheme.typography.bodyMedium)
-            Text("Synonyms: " + w.synonyms.joinToString(), style = MaterialTheme.typography.bodyMedium)
-            if (w.forms.isNotEmpty()) Text("Forms: " + w.forms.joinToString(), style = MaterialTheme.typography.bodyMedium)
-            Text("Origin: " + w.etymology, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
 
