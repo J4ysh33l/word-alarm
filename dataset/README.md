@@ -1,19 +1,31 @@
 # Word dataset
 
-`words.db` is the offline word list the app bundles (SQLite, `PRAGMA user_version = 1`, ~3 MB).
-It holds one row per word with meaning, example sentence, origin, IPA, inflected forms,
-3 synonyms, Zipf frequency and a rarity `tier` (1 = common/easy … 5 = rare/hard).
+`words.db` is the offline word list the app bundles (SQLite, `PRAGMA user_version = 1`, ~3.5 MB).
+Each row is one word with a meaning, an example sentence from the same sense, its origin, IPA (when Wiktionary has it),
+inflected forms, 3 synonyms, its Zipf frequency and a rarity `tier` (1 = useful but under-used … 5 = rare/hard).
 The tier is the points multiplier.
 
-Current build: 4,383 words (tier 1: 941, tier 2: 1000, tier 3: 1000, tier 4: 925, tier 5: 517).
+Current build: 5,264 words (tier 1: 500, tier 2: 1,459, tier 3: 1,566, tier 4: 1,099, tier 5: 640).
 
 ## Rules the builder applies
-- Single lowercase English words (noun, verb, adjective, adverb), no proper nouns.
-- Tier from `wordfreq` Zipf: ≥4.5 → 1, ≥3.8 → 2, ≥3.2 → 3, ≥2.6 → 4, ≥1.8 → 5. Words that are too basic (≥5.5) or too obscure (<1.8) are left out.
-- The meaning and the example come from the same sense, taken from the word's first 3 main senses. Only editor-written usage examples are used, not old quotations.
-- Must have IPA, an origin and ≥3 synonyms (Wiktionary first, then WordNet).
-- Words or synonyms tagged vulgar/offensive/derogatory/slur anywhere in Wiktionary are dropped.
-- At most 1,000 words per tier, sampled with a fixed seed so rebuilds are stable.
+- Single lowercase English words: nouns, verbs, adjectives and adverbs. No proper nouns.
+- Tier comes from the `wordfreq` Zipf score: ≥4.0 → 1, ≥3.4 → 2, ≥2.8 → 3, ≥2.2 → 4, ≥1.6 → 5.
+- Everyday words (Zipf ≥4.6: *sad*, *beautiful*) and very obscure words (<1.6) are left out.
+- Tier 1 is capped at 500 words, sampled with a fixed seed. The other tiers keep every usable word.
+- Concrete nouns are dropped: things, animals, food, places, body parts (WordNet categories, e.g. *car*, *port*).
+  Abstract nouns and nouns for people are kept (*infamy*, *privation*, *dauber*).
+- Jargon senses (chemistry, medicine, computing, …) are skipped. So are obsolete, archaic, dated, rare,
+  slang and dialect senses.
+- Vulgar and derogatory words are **kept**, since they are useful for describing something negative.
+  Only slurs are dropped, both as words and as synonyms.
+- The meaning and the example come from the same sense, taken from the word's first 3 main senses.
+  The example is an editor-written usage example, or else a quotation from 1950 or later.
+  Archaic spellings and multi-line quotations are rejected.
+- The word must have an origin and at least 3 synonyms. Synonyms come only from the chosen sense (Wiktionary) and the first 3 WordNet senses plus similar adjectives,
+  and must be the same part of speech.
+
+Why there aren't more: the limit is how many words have complete data in Wiktionary, not file size.
+Each row is under 1 KB. Most candidate words fail on synonyms (fewer than 3 for the right sense) or on having no usage example.
 
 ## Rebuild
 ```powershell
@@ -21,7 +33,7 @@ python -m venv .venv
 .venv\Scripts\python -m pip install wordfreq nltk
 .venv\Scripts\python -c "import nltk; nltk.download('wordnet')"
 curl.exe -L -o kaikki-en.jsonl.gz https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz   # ~509 MB
-.venv\Scripts\python build_words.py kaikki-en.jsonl.gz words.db --per-tier 1000
+.venv\Scripts\python build_words.py kaikki-en.jsonl.gz words.db
 .venv\Scripts\python -m unittest test_build_words
 ```
 
@@ -29,7 +41,8 @@ curl.exe -L -o kaikki-en.jsonl.gz https://kaikki.org/dictionary/English/kaikki.o
 ```sql
 CREATE TABLE words (
   id INTEGER PRIMARY KEY NOT NULL,
-  word TEXT NOT NULL UNIQUE, pos TEXT NOT NULL, ipa TEXT NOT NULL,
+  word TEXT NOT NULL UNIQUE, pos TEXT NOT NULL,
+  ipa TEXT,                -- NULL when Wiktionary has no IPA
   meaning TEXT NOT NULL, example TEXT NOT NULL, etymology TEXT NOT NULL,
   synonyms TEXT NOT NULL,  -- JSON array of 3 strings
   forms TEXT NOT NULL,     -- JSON array of {form, tags}

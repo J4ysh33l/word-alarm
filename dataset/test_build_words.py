@@ -23,11 +23,11 @@ def build(e, wordnet=("brief", "momentary")):
 
 class TestBuildWords(unittest.TestCase):
     def test_tiers(self):
-        self.assertEqual(tier_for(5.0), 1)
+        self.assertEqual(tier_for(4.2), 1)
         self.assertEqual(tier_for(3.3), 3)
         self.assertEqual(tier_for(1.9), 5)
         self.assertIsNone(tier_for(1.0))   # too obscure
-        self.assertIsNone(tier_for(6.0))   # too basic
+        self.assertIsNone(tier_for(5.0))   # everyday word (sad, beautiful)
 
     def test_etymology_drops_tree(self):
         self.assertEqual(clean_etymology(entry()["etymology_text"]),
@@ -60,11 +60,31 @@ class TestBuildWords(unittest.TestCase):
     def test_rejects(self):
         self.assertIsNone(build(entry(senses=[{"glosses": ["Damn."], "examples": [{"text": "It isn't worth a darn."}]}])))
         self.assertIsNone(build(entry(), wordnet=()))  # only 2 synonyms
-        self.assertIsNone(build(entry(sounds=[])))     # no pronunciation
+        self.assertIsNone(build(entry(etymology_text=None)))  # no origin
+        self.assertIsNone(build(entry(sounds=[]))["ipa"])     # IPA optional
         self.assertIsNone(build(entry(pos="name")))    # proper noun
         bad = entry()
-        bad["senses"][0]["tags"] = ["vulgar"]
+        bad["senses"][0]["tags"] = ["slur"]
         self.assertIsNone(build(bad))
+        jargon = entry()
+        jargon["senses"][0]["topics"] = ["chemistry"]
+        self.assertIsNone(build(jargon))
+        noun = entry(pos="noun")
+        self.assertIsNone(build_row(noun, lambda w: ZIPF.get(w, 0), lambda w, p: ["brief", "momentary"], lambda w: "noun.artifact"))
+        self.assertIsNotNone(build_row(noun, lambda w: ZIPF.get(w, 0), lambda w, p: ["brief", "momentary"], lambda w: "noun.feeling"))
+
+    def test_vulgar_kept(self):
+        e = entry()
+        e["senses"][0]["tags"] = ["vulgar", "derogatory"]
+        self.assertIsNotNone(build(e))
+
+    def test_quotations(self):
+        q = lambda ref, text: entry(senses=[{"glosses": ["Lasting for a short period of time."],
+                                             "synonyms": [{"word": "fleeting"}],
+                                             "examples": [{"type": "quotation", "ref": ref, "text": text}]}])
+        self.assertIsNotNone(build(q("1994, A. Writer, Book:", "Their friendship proved ephemeral.")))
+        self.assertIsNone(build(q("1820, Old Writer, Book:", "Their friendship proved ephemeral.")))
+        self.assertIsNone(build(q("1990, A. Writer, Book:", "Thy friendship proved ephemeral.")))
 
 
 if __name__ == "__main__":

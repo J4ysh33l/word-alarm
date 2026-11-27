@@ -5,7 +5,7 @@ Sources (downloaded separately, see dataset/README.md):
   - WordNet via nltk (extra synonyms)
   - wordfreq (Zipf frequency -> rarity tier)
 
-Usage: python build_words.py <kaikki-English.jsonl.gz> [out.db] [--per-tier N]
+Usage: python build_words.py <kaikki-English.jsonl.gz> [out.db]
 """
 import gzip
 import json
@@ -15,13 +15,24 @@ import sqlite3
 import sys
 
 POS_MAP = {"noun": "n", "verb": "v", "adj": "a", "adv": "r"}  # wiktionary pos -> wordnet pos
-BAD_TAGS = {"vulgar", "offensive", "derogatory", "slur", "ethnic", "pejorative"}
+# Only slurs are dropped. Vulgar/derogatory words stay: they are useful for describing something negative.
+SLUR_TAGS = {"slur", "ethnic"}
 SKIP_SENSE_TAGS = {"obsolete", "archaic", "dated", "rare", "slang", "dialectal", "nonstandard", "form-of", "alt-of", "abbreviation", "misspelling"}
+# Senses in these fields are jargon, not vocabulary for everyday expression.
+JARGON_TOPICS = {"chemistry", "biology", "medicine", "anatomy", "zoology", "botany", "physics", "mathematics", "computing",
+                 "programming", "sciences", "natural-sciences", "geology", "mineralogy", "pharmacology", "pathology",
+                 "biochemistry", "genetics", "engineering", "electronics", "electrical-engineering", "physical-sciences",
+                 "organic-chemistry", "cytology", "mycology", "entomology", "ichthyology", "ornithology", "astronomy"}
+# WordNet noun categories that are concrete things (car, port, sunlight): no expressive value, dropped.
+CONCRETE_NOUNS = {"noun.artifact", "noun.animal", "noun.plant", "noun.food", "noun.body", "noun.object",
+                  "noun.substance", "noun.location", "noun.quantity", "noun.time", "noun.shape"}
+ARCHAIC_TEXT = re.compile(r"ſ|\b(?i:thee|thou|thy|hath|doth|ye)\b")  # not global re.I: it case-folds ſ to s
 FORM_TAGS = {"plural", "past", "participle", "present", "third-person", "comparative", "superlative"}
 BAD_FORM_TAGS = {"alternative", "obsolete", "nonstandard", "colloquial", "dialectal", "archaic", "rare", "table-tags", "inflection-template"}
-# Zipf lower bounds for tiers 1..5 (1 = common/easy, 5 = rare/hard). Below the last bound: too obscure.
-TIER_BOUNDS = [(4.5, 1), (3.8, 2), (3.2, 3), (2.6, 4), (1.8, 5)]
-MAX_ZIPF = 5.5  # above this the word is too basic to teach
+# Zipf lower bounds for tiers 1..5 (1 = useful but under-used, 5 = rare/hard). Below the last bound: too obscure.
+TIER_BOUNDS = [(4.0, 1), (3.4, 2), (2.8, 3), (2.2, 4), (1.6, 5)]
+MAX_ZIPF = 4.6  # above this the word is everyday vocabulary (sad, beautiful): nothing to learn
+TIER1_CAP = 500
 WORD_RE = re.compile(r"^[a-z]{3,}$")
 
 
@@ -48,26 +59,35 @@ def clean_etymology(text):
     return out if len(out) <= 600 else out[:597].rsplit(" ", 1)[0] + "..."
 
 
-def is_offensive(entry):
+def is_slur(entry):
     for s in entry.get("senses", []):
-        if BAD_TAGS & set(s.get("tags", [])):
+        if SLUR_TAGS & set(s.get("tags", [])):
             return True
     names = [(c.get("name", "") if isinstance(c, dict) else str(c)).lower() for c in entry.get("categories", [])]
-    return any(w in n for n in names for w in ("offensive", "vulgar", "slur", "swear"))
+    return any("slur" in n for n in names)
 
 
 def pick_example(sense):
-    # Editor-written usage examples only: quotations are often archaic ("ſ", old spelling).
-    exs = [e["text"].strip() for e in sense.get("examples", [])
-           if e.get("type") == "example" and 15 <= len(e.get("text", "").strip()) <= 200]
-    return exs[0] if exs else None
+    """Editor-written usage example, else a modern (1950+) quotation without archaic spelling."""
+    best = None
+    for e in sense.get("examples", []):
+        t = e.get("text", "").strip()
+        if not 15 <= len(t) <= 200 or "\n" in t or ARCHAIC_TEXT.search(t):  # \n: poems, multi-line quotes
+            continue
+        if e.get("type") == "example":
+            return t
+        year = re.match(r"\s*(\d{4})", e.get("ref", ""))
+        if best is None and year and int(year.group(1)) >= 1950:
+            best = t
+    return best
 
 
 def main_sense(entry):
     """A common sense with a real definition and its own example, so meaning and example match."""
     good = [s for s in entry.get("senses", [])
             if s.get("glosses") and len(s["glosses"][-1].split()) >= 3
-            and not (SKIP_SENSE_TAGS & set(s.get("tags", []))) and "form_of" not in s and "alt_of" not in s]
+            and not (SKIP_SENSE_TAGS & set(s.get("tags", []))) and not (JARGON_TOPICS & set(s.get("topics", [])))
+            and "form_of" not in s and "alt_of" not in s]
     for s in good[:3]:  # later senses tend to be niche or regional
         if pick_example(s):
             return s
@@ -93,43 +113,46 @@ def pick_ipa(entry):
     return None
 
 
-def collect_synonyms(word, entry, sense, wordnet_lookup, zipf_of, blocked):
-    cands = [x.get("word", "") for x in sense.get("synonyms", [])]
-    cands += [x.get("word", "") for x in entry.get("synonyms", [])]
-    cands += wordnet_lookup(word, POS_MAP[entry["pos"]])
+def collect_synonyms(word, entry, sense, wordnet_lookup, zipf_of, blocked, same_pos=lambda w, p: True):
+    # Only the chosen sense's synonyms and WordNet's closest senses: other senses give wrong ones (bleeding -> "curse").
+    p = POS_MAP[entry["pos"]]
+    cands = [x.get("word", "") for x in sense.get("synonyms", [])] + wordnet_lookup(word, p)
     out = []
     for c in cands:
         c = c.strip().lower()
-        if WORD_RE.match(c) and c != word and c not in blocked and c not in out and zipf_of(c) > 1.5:
+        if (WORD_RE.match(c) and c != word and c not in blocked and c not in out and zipf_of(c) > 1.5
+                and same_pos(c, p)):
             out.append(c)
     return out  # trimmed to 3 after offensive words are known (see finalize_synonyms)
 
 
-def finalize_synonyms(row, offensive):
-    """Drop offensive synonyms and keep 3; None if fewer than 3 remain."""
-    syns = [s for s in json.loads(row["synonyms"]) if s not in offensive][:3]
+def finalize_synonyms(row, slurs):
+    """Drop slur synonyms and keep 3; None if fewer than 3 remain."""
+    syns = [s for s in json.loads(row["synonyms"]) if s not in slurs][:3]
     if len(syns) < 3:
         return None
     return {**row, "synonyms": json.dumps(syns)}
 
 
-def build_row(entry, zipf_of, wordnet_lookup):
-    """Return a row dict for a usable entry, or None."""
+def build_row(entry, zipf_of, wordnet_lookup, noun_kind=lambda w: None, same_pos=lambda w, p: True):
+    """Return a row dict for a usable entry, or None. noun_kind(word) -> WordNet lexname of its main noun sense."""
     word = entry.get("word", "")
     if entry.get("lang_code") != "en" or entry.get("pos") not in POS_MAP or not WORD_RE.match(word):
         return None
     zipf = zipf_of(word)
     tier = tier_for(zipf)
-    if tier is None or is_offensive(entry):
+    if tier is None or is_slur(entry):
+        return None
+    if entry["pos"] == "noun" and noun_kind(word) in CONCRETE_NOUNS:
         return None
     sense = main_sense(entry)
     if sense is None:
         return None
     ipa, ety, example = pick_ipa(entry), clean_etymology(entry.get("etymology_text")), pick_example(sense)
-    if not (ipa and ety):
+    if not ety:  # IPA is optional: the app's TTS can pronounce any word
         return None
     forms = pick_forms(entry, word)
-    syns = collect_synonyms(word, entry, sense, wordnet_lookup, zipf_of, {f["form"] for f in forms})
+    syns = collect_synonyms(word, entry, sense, wordnet_lookup, zipf_of, {f["form"] for f in forms}, same_pos)
     if len(syns) < 3:
         return None
     return {"word": word, "pos": entry["pos"], "ipa": ipa, "meaning": sense["glosses"][-1],
@@ -142,7 +165,7 @@ CREATE TABLE words (
   id INTEGER PRIMARY KEY NOT NULL,
   word TEXT NOT NULL UNIQUE,
   pos TEXT NOT NULL,
-  ipa TEXT NOT NULL,
+  ipa TEXT,                -- NULL when Wiktionary has no IPA
   meaning TEXT NOT NULL,
   example TEXT NOT NULL,
   etymology TEXT NOT NULL,
@@ -161,35 +184,41 @@ def main(argv):
 
     src = argv[1]
     out = argv[2] if len(argv) > 2 and not argv[2].startswith("--") else "words.db"
-    per_tier = int(argv[argv.index("--per-tier") + 1]) if "--per-tier" in argv else 1000
-
     zipf_of = lambda w: zipf_frequency(w, "en")
     def wordnet_lookup(w, p):
-        return [l.name().replace("_", " ") for s in wn.synsets(w, pos=p)[:3] for l in s.lemmas()]
+        sets = wn.synsets(w, pos=p)[:3]
+        sets += [sim for s in sets[:2] for sim in s.similar_tos()]  # adjective near-synonyms
+        return [l.name().replace("_", " ") for s in sets for l in s.lemmas()]
+    def noun_kind(w):
+        ss = wn.synsets(w, pos="n")
+        return ss[0].lexname() if ss else None
+    def same_pos(w, p):  # adjective satellites ("s") count as adjectives
+        return bool(wn.synsets(w, pos=p)) or (p == "a" and bool(wn.synsets(w, pos="s")))
 
-    rows, offensive = {}, set()
+    rows, slurs = {}, set()
     with gzip.open(src, "rt", encoding="utf-8") as f:
         for line in f:
             entry = json.loads(line)
-            if entry.get("lang_code") == "en" and is_offensive(entry):
-                offensive.add(entry.get("word", "").lower())
+            if entry.get("lang_code") == "en" and is_slur(entry):
+                slurs.add(entry.get("word", "").lower())
             if entry.get("word") in rows:  # first (main) usable entry per word wins
                 continue
-            row = build_row(entry, zipf_of, wordnet_lookup)
+            row = build_row(entry, zipf_of, wordnet_lookup, noun_kind, same_pos)
             if row:
                 rows[row["word"]] = row
 
     by_tier = {t: [] for _, t in TIER_BOUNDS}
     for word, row in rows.items():
-        row = finalize_synonyms(row, offensive)
-        if row and word not in offensive:  # word may be flagged by a later entry (other POS)
+        row = finalize_synonyms(row, slurs)
+        if row and word not in slurs:  # word may be flagged by a later entry (other POS)
             by_tier[row["tier"]].append(row)
 
     rng = random.Random(42)  # deterministic sample so rebuilds are stable
     con = sqlite3.connect(out)
     con.executescript("DROP TABLE IF EXISTS words;" + SCHEMA)
     for tier, rows in by_tier.items():
-        rows = rng.sample(rows, min(per_tier, len(rows)))
+        if tier == 1:  # tier 1 is capped; harder tiers keep every usable word
+            rows = rng.sample(rows, min(TIER1_CAP, len(rows)))
         con.executemany("INSERT INTO words (word,pos,ipa,meaning,example,etymology,synonyms,forms,zipf,tier) "
                         "VALUES (:word,:pos,:ipa,:meaning,:example,:etymology,:synonyms,:forms,:zipf,:tier)", rows)
         print(f"tier {tier}: {len(rows)} words (of {len(by_tier[tier])} usable)")
