@@ -10,7 +10,6 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
-import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.VibrationAttributes
@@ -20,6 +19,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.wordalarm.WordAlarmApp
+import com.wordalarm.data.Prefs
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -137,15 +138,7 @@ class AlarmService : Service() {
         }
         player?.start()
         val pattern = VibrationEffect.createWaveform(longArrayOf(0, 800, 600), 0)
-        if (Build.VERSION.SDK_INT >= 33) {
-            vibrator().vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator().vibrate(
-                pattern,
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
-            )
-        }
+        vibrator().vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
     }
 
     /** Pauses sound and vibration so the microphone hears the user, not the alarm. */
@@ -156,7 +149,11 @@ class AlarmService : Service() {
 
     private fun forceAlarmVolume() {
         val am = getSystemService(AudioManager::class.java)
-        savedAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+        // If the process died while ringing, the stream is still at max: keep the user's original level.
+        val prefs = Prefs(this)
+        savedAlarmVolume = runBlocking { prefs.savedAlarmVolume() } ?: am.getStreamVolume(AudioManager.STREAM_ALARM).also {
+            runBlocking { prefs.setSavedAlarmVolume(it) }
+        }
         am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
     }
 
@@ -168,6 +165,7 @@ class AlarmService : Service() {
             getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, it, 0)
         }
         savedAlarmVolume = null
+        runBlocking { Prefs(this@AlarmService).setSavedAlarmVolume(null) }
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
         micEnabled = false

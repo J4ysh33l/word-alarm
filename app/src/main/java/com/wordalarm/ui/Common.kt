@@ -31,10 +31,3 @@ fun ScreenScaffold(title: String, onBack: (() -> Unit)?, content: @Composable Co
         content()
     }
 }
-
-fun formatBytes(bytes: Long): String = when {
-    bytes >= 1L shl 30 -> "%.2f GB".format(bytes / (1L shl 30).toDouble())
-    bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
-    bytes >= 1L shl 10 -> "%.1f KB".format(bytes / (1L shl 10).toDouble())
-    else -> "$bytes B"
-}

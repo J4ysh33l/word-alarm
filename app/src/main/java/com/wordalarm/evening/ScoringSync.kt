@@ -1,0 +1,80 @@
+package com.wordalarm.evening
+
+import android.content.Context
+import com.wordalarm.data.Points
+import com.wordalarm.data.Prefs
+import com.wordalarm.data.Session
+import com.wordalarm.data.SessionRepository
+import com.wordalarm.data.Streaks
+import com.wordalarm.data.WordRepository
+import com.wordalarm.gemini.GeminiClient
+import com.wordalarm.gemini.GeminiModels
+import com.wordalarm.gemini.GeminiOutcome
+import com.wordalarm.gemini.Scoring
+import com.wordalarm.rule.SentenceRule
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.util.Base64
+
+/** Sends unscored evening clips to Gemini, oldest first, and stores the scores. */
+object ScoringSync {
+    private val lock = Mutex() // the job and the "Score now" button must not score the same day twice
+
+    sealed interface Result {
+        data object Nothing : Result
+        data object NoKey : Result
+        data class Done(val scored: Int, val failed: List<String>, val retryLater: Boolean) : Result
+    }
+
+    suspend fun run(context: Context): Result = lock.withLock {
+        val repo = SessionRepository(context)
+        val pending = repo.unscored()
+        if (pending.isEmpty()) return Result.Nothing
+        val key = Prefs(context).geminiKey() ?: return Result.NoKey
+        val client = GeminiClient(key)
+        var scored = 0
+        val failed = mutableListOf<String>()
+        for (s in pending) {
+            val clip = File(s.clip).takeIf { it.exists() }
+            if (clip == null) {
+                repo.setError(s.day, "Recording is missing")
+                continue
+            }
+            val alarm = s.alarmClip?.let(::File)?.takeIf { it.exists() }
+            val keywords = listOf(s.word) + s.reviews
+            val request = Scoring.request(keywords, audio(clip), alarm?.let(::audio))
+            when (val r = client.generate(GeminiModels.SCORING, request, Scoring::parse)) {
+                is GeminiOutcome.Ok -> {
+                    store(context, repo, s, r.model, r.value)
+                    scored++
+                }
+                is GeminiOutcome.Failed -> {
+                    val msg = r.errors.lastOrNull() ?: "unknown error"
+                    repo.setError(s.day, msg)
+                    failed += "${s.day}: $msg"
+                    // Same cause (offline, bad key, quota) would hit the remaining days too.
+                    return Result.Done(scored, failed, r.retryLater)
+                }
+            }
+        }
+        Result.Done(scored, failed, retryLater = false)
+    }
+
+    private fun audio(f: File): Pair<String, String> =
+        (if (f.name.endsWith(".wav")) "audio/wav" else "audio/ogg") to Base64.getEncoder().encodeToString(f.readBytes())
+
+    private fun store(context: Context, repo: SessionRepository, s: Session, model: String, r: com.wordalarm.gemini.ScoringResult) {
+        val words = WordRepository(context)
+        fun used(w: String) = SentenceRule.check(r.transcript, w, words.load(w)?.forms.orEmpty()).keywordFound
+        val mainUsed = used(s.word)
+        val reviewUse = s.reviews.associateWith(::used)
+        val keywords = Points.keywordScore(mainUsed, reviewUse.count { it.value })
+        val base = r.usage + keywords + r.fluency + r.confidence
+        // Streak as of that day, so scoring late (after being offline) gives the same result.
+        val streak = Streaks.current(repo.completedDays().filter { !it.isAfter(s.day) }.toSet(), repo.breakDays(), s.day)
+        val reviewTiers = reviewUse.filterValues { it }.keys.mapNotNull { words.load(it)?.tier }
+        val total = Points.total(base, s.tier, streak, reviewTiers)
+        repo.applyScore(s.day, model, r, keywords, base, streak, total, reviewUse)
+    }
+}

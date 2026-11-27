@@ -32,3 +32,6 @@ app/libs/*.aar
 # OS
 .DS_Store
 Thumbs.db
+
+# Speech models (imported on the phone, too big for GitHub)
+models/

@@ -1,62 +1,74 @@
-# Word Alarm — Spec (agreed 2026-11-27)
+# Word Alarm — Spec (agreed 2026-11-27, revised 2026-11-27: Gemini-first)
 
-Personal, fully offline Android app that builds vocabulary and speaking skill, enforced by a wake alarm.
+Personal Android app that builds vocabulary and speaking skill, enforced by a wake alarm.
+The **alarm works fully offline**. Evening scoring and word audio come from Gemini.
 
 ## Daily loop
 ### Evening session (the only scored event)
 - Reminder at a per-weekday time set by the user; can be completed until a fixed **2 a.m.** deadline.
-- Shows the word: meaning, origin, 3 synonyms, pronunciation (IPA + audio via TTS), word forms (tense, plural/singular, spelling variants).
-- User records a **1-minute spoken clip** using today's word plus **up to 2 extra review words** (3 keywords max).
-- Extra words are past words picked by spaced repetition.
+- Shows the word: meaning, origin, 3 synonyms, IPA, word forms (tense, plural/singular, spelling variants), and its pre-generated audio (see *Word audio*).
+- User records a **1-minute spoken clip** (at least 10 s) using today's word plus **up to 2 extra review words** (3 keywords max).
+- Extra words are past words picked by spaced repetition: a word enters review 2 days after its session; each time it is used its interval doubles (max 60 days), and if it is skipped it comes back the next day. The 2 most overdue words are picked.
+- Recording before the deadline is what counts. If the phone is offline, the clip is saved and scored when the network is back; the streak is not affected by the wait.
 - Missed deadline: the word carries over (no new word until it is completed) and the streak resets.
 
 ### Morning alarm (pass/fail gate, no points)
 - Per-weekday times, days can be switched off, one-off overrides allowed. **No snooze.**
 - Stops only when the user says one correct sentence containing **yesterday's main word**.
-- After 3 failed spoken attempts the user may type the sentence instead.
-- An emergency dismiss is always available; it costs the streak and a points penalty.
+- Speech check is **fully offline**: Android's on-device speech recognizer (`SpeechRecognizer.createOnDeviceSpeechRecognizer`, Android 12+) → transcript → the existing local word check (`SentenceRule`: the word or one of its forms, minimum length).
+- If the phone has no on-device recognizer, or after 3 failed spoken attempts, the user may type the sentence instead.
+- An emergency dismiss is always available; it costs the streak and **50 points**.
 - If yesterday was missed, the alarm uses the last learned word.
-- The alarm sentence gets the same local review as the evening clip (feedback only, no points). It also goes into the nightly Gemini batch when the add-on is on.
+- The alarm sentence audio is kept and sent with that day's evening Gemini call for **feedback only, no points**.
 
 ## Scoring (evening clip, out of 100 before multipliers)
-| Part | Weight | How |
-|---|---|---|
-| Usage + grammar | 40 | On-device LLM judges correct usage and grammar; rule checks as fallback |
-| Keywords | 30 | Each keyword present × its rarity tier |
-| Fluency | 20 | Pace, filler words, pauses (whisper word timestamps) + keyword pronunciation match |
-| Confidence | 10 | Volume level and steadiness |
+One Gemini call per evening receives the evening clip (and the morning alarm sentence for feedback). It returns a transcript, the part scores below, and written feedback.
 
-- Intonation: pitch graph and monotone flags shown as feedback only, **not scored**.
-- **Rarity:** 5 tiers set by word frequency, multiplier 1×–5×. Each day's tier is random, with no level gating. Extra words add their own tier-weighted points.
-- **Streak multiplier** up to 2×.
+| Part | Weight | Who | How |
+|---|---|---|---|
+| Usage + grammar | 40 | Gemini | Correct, natural use of each keyword; grammar of the whole clip |
+| Keywords | 30 | Local | Each keyword (or a form of it) found in Gemini's transcript × its rarity tier. Computed in code so the same transcript always gives the same score |
+| Fluency | 20 | Gemini | Pace, pauses, filler words, keyword pronunciation, intonation |
+| Confidence | 10 | Gemini | Volume, steadiness, hesitation |
+
+- **Written feedback** (no points) on every part above, plus **voice clarity, consistency and accent**, and better phrasings.
+- **Pitch graph** (local, works offline, no points): the clip's pitch contour computed on the phone and drawn after recording, with monotone stretches highlighted.
+- **Keywords (30):** today's word 20, each review word 5, counted in Gemini's transcript (word forms count).
+- **Rarity:** 5 tiers set by word frequency, multiplier 1×–5×. Each day's tier is random, with no level gating.
+- **Streak multiplier:** 1.0× on day 1, +0.1× per extra day, capped at 2.0× (day 11).
+- **Day points** = base (0–100) × main word's tier × streak multiplier, plus 5 × tier for each review word used. The streak used is the one as of that day, so a clip scored late (offline) gets the same points.
 - **Badges** (e.g. 30-day streak, 100 words learned).
 - **Weekly stats chart** (score trend, words learned, average fluency).
 - All clips kept as compressed Opus (~0.5 MB each), with a "first vs latest" playback.
 
+## Gemini
+- Requires your own Gemini API key, entered in Settings (and in onboarding), stored encrypted with Android Keystore. There is no `.env` or build-time key: anything compiled into the APK can be extracted from it.
+- The key is free tier, so Google may use the clips and text sent.
+- Every response is validated against a JSON schema (or, for audio, a split check) before anything is saved. A malformed response counts as a failure and the next model is tried.
+- Model IDs live in one list per job in code, so a deprecation is a one-line change. All models below were listed as free tier on 2026-11-27.
+
+### Evening scoring call
+- One standard `generateContent` request per evening with the evening clip and the alarm sentence audio inline (well under the 20 MB request limit).
+- Model order: `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-2.5-flash-lite`. Next model on a rate limit, 5xx or schema-invalid output.
+- If all fail or the phone is offline, the day stays queued and a JobScheduler job (network required) retries. Nothing is lost.
+
+### Word audio (TTS), weekly
+- A daily JobScheduler check (network required) keeps a queue of the **next 7 main words**. When fewer than 2 of them have audio, it makes **one TTS call** for every queued word without audio — in practice about once a week. Review words reuse audio already saved. Settings has "Make word audio now", which also runs after the key is saved.
+- Each word's audio is: the word, a short pause, then the dataset's example sentence. The prompt asks for a long pause between words.
+- The returned audio is split at the **N-1 longest silences** into N clips. The split is rejected unless every clip lasts 1.5–12 s and every cut is in a silence of at least 0.5 s; that counts as a failure. Clips are saved as Ogg Opus (WAV if the phone can't encode Opus).
+- Model order: `gemini-3.8-flash-tts` → `gemini-3.8-flash-lite-tts` → `gemini-3.1-flash-tts-preview` → `gemini-2.5-flash-preview-tts`.
+- If all fail or the phone is offline, the job retries; a word that still has no audio on its day uses Android's built-in `TextToSpeech`.
+- **Token budget (5K context):** input is about 300–400 tokens (instructions + 7 words + 7 sentences). Output is about 50 s of audio (7 × ~5 s speech + pauses); Gemini audio is about 32 tokens/s, so ~1,600 tokens. Total ≈ 2K, well under 5K. (21 words with sentences would be ≈ 5K and too tight.)
+- Pre-picked words are stored in the progress database, so a carried-over word keeps its audio and the queue simply shifts.
+
 ## Tech stack
 - Kotlin + Jetpack Compose, native Android only, installed as a personal APK.
 - Target device: Moto Edge 70 Fusion (8 GB RAM, 128 GB storage). The Indian model uses a Snapdragon 7s Gen 4 and the global model a Snapdragon 7s Gen 3.
-- Room (SQLite) for words, sessions, scores, streaks and the review schedule.
-- Speech-to-text runs on **sherpa-onnx**, which has an official Kotlin/Android API and runs Parakeet, Moonshine and Whisper models, so changing the model is a config change.
-  - Main model: **NVIDIA Parakeet TDT 0.6B v2, English, int8** (roughly 0.5–0.7 GB). It has the best English accuracy of the candidates and gives timestamps.
-  - Fallback: Whisper `base.en` through the same engine, if Parakeet is too slow on the device.
-  - The first build benchmarks both on a 60 s clip and on a single alarm sentence.
-  - Caution: these models tend to drop "um/uh" from transcripts, so filler detection should also use pause gaps and voice activity detection (VAD), not only the text.
-- Grammar/usage judge: Gemma 3 1B int4 (~550 MB) via MediaPipe LLM Inference / LiteRT. Never loaded at the same time as whisper.
+- Platform `SQLiteDatabase`: bundled read-only `words.db`, plus `progress.db` for days, pre-picked words, sessions, scores, streaks and the review schedule.
 - Word data: dataset built once from Wiktionary, WordNet and a word-frequency list, then bundled.
-- Model files are imported once through the system file picker, so the core app never downloads anything.
+- No bundled or imported ML models. (Parakeet, Whisper, Gemma and sherpa-onnx are removed.)
 - Alarms: `AlarmManager.setAlarmClock`, a full-screen intent activity (`showWhenLocked` / `turnScreenOn`), and a foreground service for ringing and listening.
-
-## Gemini add-on (optional, adds to the core but is never required)
-- **Rule:** every feature works fully with Gemini off, with no key, or offline. The local score is computed first and is final. No screen, alarm or score ever waits on Gemini.
-- Off by default; switched on in Settings by entering your own Gemini API key, which is stored encrypted with Android Keystore. The key is free tier, so Google may use the clips sent.
-- **Nightly batch:** a WorkManager job, which needs a network connection, sends one standard request (not the Batch API) per day. It contains that day's alarm-sentence audio and evening-clip audio, each with its transcript. Audio is sent inline, well under the 20 MB request limit.
-- If the phone is offline or the request fails, the day stays queued and is retried on the next night's run. Days pile up but nothing is lost.
-- **Returns:**
-  - A written review for each recording, covering intonation, pronunciation, usage nuance and better phrasings.
-  - An intonation bonus of **0 to +10 points** on that evening's score.
-  - Results are added to stored history when they arrive. The alarm sentence gets feedback only, no points.
-- Gemini's output is validated against a JSON schema before anything is saved. Malformed output is dropped and the local results stay unchanged.
+- Network jobs: platform JobScheduler with a network constraint (no WorkManager dependency).
 
 ## Permissions
 | Permission | Why |
@@ -69,9 +81,11 @@ Personal, fully offline Android app that builds vocabulary and speaking skill, e
 | `RECEIVE_BOOT_COMPLETED` | Re-arm alarms after a reboot |
 | `WAKE_LOCK`, `VIBRATE` | Wake the device and vibrate |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Stop Motorola's battery saver from killing alarms |
-| `INTERNET`, `ACCESS_NETWORK_STATE` | Used only by the Gemini add-on's nightly job; nothing else uses the network |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Evening scoring and weekly word audio (Gemini). The alarm never uses the network |
 
 ## Open risks to verify on the device
-- How fast Parakeet and Whisper `base.en` (via sherpa-onnx) and Gemma process a 1-minute clip on the Moto Edge 70 Fusion.
-- The exact Parakeet v2 int8 download size (published figures are approximate).
-- Whether Motorola's battery management delays alarms even with the battery-optimisation exemption.
+- Whether the Moto Edge 70 Fusion has an on-device speech recognizer (`SpeechRecognizer.isOnDeviceRecognitionAvailable`) and how accurate it is on a just-woken voice. If missing, the alarm is typed-only.
+- Whether Motorola's battery management delays alarms or WorkManager jobs even with the battery-optimisation exemption.
+- How consistent Gemini's part scores are for the same clip (run the same clip a few times before trusting trends).
+- Real free-tier daily limits for the chosen models (expected use: 1 scoring call per day, 1 TTS call per week).
+- Whether the TTS models honour long pauses well enough for the silence split.

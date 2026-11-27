@@ -124,9 +124,9 @@ private fun AlarmScreen(
                 "At least 6 words, and the word (or a form of it) must be in the sentence.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(state.modelStatus, style = MaterialTheme.typography.bodySmall)
+            if (state.recognizerStatus.isNotEmpty()) Text(state.recognizerStatus, style = MaterialTheme.typography.bodySmall)
 
-            if (!state.noModel) {
+            if (!state.noRecognizer) {
                 when {
                     !micGranted -> Text("Microphone permission is missing. Open the app and finish setup.")
                     state.recording -> {
@@ -140,7 +140,6 @@ private fun AlarmScreen(
                     }
                     else -> Button(
                         onClick = onRecord,
-                        enabled = state.engineReady,
                         modifier = Modifier.fillMaxWidth().height(64.dp),
                     ) { Text(if (state.failedAttempts == 0) "Tap and speak" else "Try again") }
                 }
@@ -178,7 +177,7 @@ private fun AlarmScreen(
         AlertDialog(
             onDismissRequest = { showConfirm = false },
             title = { Text("Emergency dismiss?") },
-            text = { Text("This stops the alarm without the sentence and breaks your streak.") },
+            text = { Text("This stops the alarm without the sentence, breaks your streak and costs ${com.wordalarm.data.Points.EMERGENCY_PENALTY} points.") },
             confirmButton = {
                 TextButton(onClick = { showConfirm = false; onEmergency() }) { Text("Dismiss and break streak") }
             },

@@ -1,0 +1,82 @@
+package com.wordalarm.audio
+
+import kotlin.math.ln
+import kotlin.math.sqrt
+
+/** Local pitch contour and monotone detection for the evening clip (feedback only). Pure. */
+object Pitch {
+    const val POINTS_PER_SEC = 10
+    private const val MIN_HZ = 60.0
+    private const val MAX_HZ = 400.0
+
+    /**
+     * Pitch in Hz, [POINTS_PER_SEC] values per second, 0 where unvoiced.
+     * Normalised autocorrelation on audio decimated to half [rate].
+     */
+    fun contour(samples: FloatArray, rate: Int): FloatArray {
+        val r = rate / 2
+        val x = FloatArray(samples.size / 2) { (samples[2 * it] + samples[2 * it + 1]) / 2 }
+        val hop = r / POINTS_PER_SEC
+        val frame = (r * 0.04).toInt()
+        val minLag = (r / MAX_HZ).toInt()
+        val maxLag = (r / MIN_HZ).toInt()
+        val n = x.size / hop
+        return FloatArray(n) { i ->
+            val start = i * hop
+            if (start + frame + maxLag > x.size) 0f else pitchAt(x, start, frame, minLag, maxLag, r)
+        }
+    }
+
+    private fun pitchAt(x: FloatArray, start: Int, frame: Int, minLag: Int, maxLag: Int, rate: Int): Float {
+        var mean = 0.0
+        for (i in start until start + frame) mean += x[i]
+        mean /= frame
+        var energy = 0.0
+        for (i in start until start + frame) energy += (x[i] - mean) * (x[i] - mean)
+        if (sqrt(energy / frame) < 0.01) return 0f // too quiet to be speech
+        val corr = DoubleArray(maxLag + 1)
+        for (lag in minLag..maxLag) {
+            var xy = 0.0; var xx = 0.0; var yy = 0.0
+            for (i in start until start + frame) {
+                val a = x[i] - mean; val b = x[i + lag] - mean
+                xy += a * b; xx += a * a; yy += b * b
+            }
+            corr[lag] = if (xx > 0 && yy > 0) xy / sqrt(xx * yy) else 0.0
+        }
+        val best = (minLag..maxLag).maxBy { corr[it] }
+        if (corr[best] < 0.6) return 0f // not periodic: unvoiced
+        // Take the shortest lag that is nearly as good, to avoid picking an octave too low.
+        val lag = (minLag..best).first { corr[it] >= 0.9 * corr[best] && isPeak(corr, it, minLag, maxLag) }
+        return (rate.toDouble() / lag).toFloat()
+    }
+
+    private fun isPeak(c: DoubleArray, i: Int, lo: Int, hi: Int) =
+        (i == lo || c[i] >= c[i - 1]) && (i == hi || c[i] >= c[i + 1])
+
+    /**
+     * Monotone stretches as (start sec, end sec): runs of at least [minSec] one-second blocks
+     * that are mostly voiced and whose pitch varies less than [maxSemitones] (standard deviation).
+     */
+    fun monotone(contour: FloatArray, minSec: Int = 3, maxSemitones: Double = 1.0): List<Pair<Int, Int>> {
+        val blocks = contour.size / POINTS_PER_SEC
+        val flat = BooleanArray(blocks) { b ->
+            val voiced = (b * POINTS_PER_SEC until (b + 1) * POINTS_PER_SEC).map { contour[it] }.filter { it > 0 }
+            if (voiced.size < POINTS_PER_SEC * 0.4) {
+                false
+            } else {
+                val semis = voiced.map { 12 * ln(it.toDouble()) / ln(2.0) }
+                val m = semis.average()
+                sqrt(semis.sumOf { (it - m) * (it - m) } / semis.size) < maxSemitones
+            }
+        }
+        val out = mutableListOf<Pair<Int, Int>>()
+        var b = 0
+        while (b < blocks) {
+            if (!flat[b]) { b++; continue }
+            val s = b
+            while (b < blocks && flat[b]) b++
+            if (b - s >= minSec) out += s to b
+        }
+        return out
+    }
+}

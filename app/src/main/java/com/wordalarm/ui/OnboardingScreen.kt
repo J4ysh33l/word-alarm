@@ -17,16 +17,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.wordalarm.speech.OnDeviceRecognizer
 
 data class PermissionStatus(
     val mic: Boolean,
@@ -42,7 +46,7 @@ fun readPermissionStatus(context: Context): PermissionStatus {
     fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
     val nm = context.getSystemService(NotificationManager::class.java)
     val fsi = if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true
-    val notif = if (Build.VERSION.SDK_INT >= 33) granted(Manifest.permission.POST_NOTIFICATIONS) else nm.areNotificationsEnabled()
+    val notif = granted(Manifest.permission.POST_NOTIFICATIONS)
     return PermissionStatus(
         mic = granted(Manifest.permission.RECORD_AUDIO),
         notifications = notif,
@@ -75,6 +79,7 @@ fun OnboardingScreen(onBack: () -> Unit) {
         refresh++
     }
     val pkgUri = Uri.parse("package:${context.packageName}")
+    var speechStatus by remember { mutableStateOf<String?>(null) }
 
     ScreenScaffold(title = "Setup & permissions", onBack = onBack) {
         Text("Grant everything below so the alarm can ring on the lock screen and hear you.")
@@ -84,11 +89,19 @@ fun OnboardingScreen(onBack: () -> Unit) {
             status.mic && status.notifications,
             "Needed to hear your sentence and show the alarm.",
         ) {
-            val perms = buildList {
-                add(Manifest.permission.RECORD_AUDIO)
-                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            launcher.launch(perms.toTypedArray())
+            launcher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+        }
+
+        Column {
+            Text("Offline speech", style = MaterialTheme.typography.titleMedium)
+            Text(
+                speechStatus ?: "The alarm uses Android's on-device recognizer. Check that your language is downloaded.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(
+                onClick = { OnDeviceRecognizer.checkLanguage(context) { speechStatus = it } },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Check / download offline speech") }
         }
 
         Row(
@@ -118,6 +131,14 @@ fun OnboardingScreen(onBack: () -> Unit) {
         ) {
             context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri))
         }
+
+        val hasKey by remember { com.wordalarm.data.Prefs(context).hasGeminiKey }.collectAsState(initial = false)
+        Row(
+            "Gemini API key",
+            hasKey,
+            "Needed for evening scoring and word audio (not for the alarm). Add it under Settings → Gemini.",
+            action = null,
+        )
 
         Button(
             onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)) },
