@@ -93,6 +93,14 @@ class SentenceRuleTest {
 
     @Test fun blankKeywordNeverMatches() = fails("This sentence has plenty of words in it", "  ")
 
+    @Test fun irregularFormFromDatasetPasses() =
+        assertTrue(SentenceRule.check("Yesterday I ran all the way to the station", "run", listOf("ran", "runs", "running")).passed)
+
+    @Test fun irregularFormWithoutDatasetFails() = fails("Yesterday I ran all the way to the station", "run")
+
+    @Test fun extraFormsIgnoredForBlankKeyword() =
+        assertFalse(SentenceRule.check("This sentence has plenty of words in it", " ", listOf("sentence")).passed)
+
     @Test fun inflectionsIncludeExpectedForms() {
         val forms = SentenceRule.inflections("carry")
         assertTrue(forms.containsAll(listOf("carry", "carries", "carried", "carrying")))

@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.wordalarm.PlaceholderWord
 import com.wordalarm.ui.AppTheme
 
 /**
@@ -119,8 +118,8 @@ private fun AlarmScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Say a sentence using", style = MaterialTheme.typography.titleMedium)
-            Text(state.keyword, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-            Text(PlaceholderWord.MEANING, style = MaterialTheme.typography.bodyLarge)
+            Text(state.keyword.ifBlank { "…" }, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Text(state.meaning, style = MaterialTheme.typography.bodyLarge)
             Text(
                 "At least 6 words, and the word (or a form of it) must be in the sentence.",
                 style = MaterialTheme.typography.bodyMedium,
