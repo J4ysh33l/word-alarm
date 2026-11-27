@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -16,7 +17,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class AlarmSettings(val enabled: Boolean, val hour: Int, val minute: Int)
 
-/** Small key/value settings. Room comes later with the word database. */
+/** Small key/value settings. */
 class Prefs(context: Context) {
     private val store = context.applicationContext.dataStore
 
@@ -30,9 +31,21 @@ class Prefs(context: Context) {
 
     val streakBroken: Flow<Boolean> = store.data.map { it[STREAK_BROKEN] ?: false }
     val lastEmergencyDismiss: Flow<Long> = store.data.map { it[LAST_EMERGENCY_DISMISS] ?: 0L }
-    val preferWhisper: Flow<Boolean> = store.data.map { it[PREFER_WHISPER] ?: false }
 
     suspend fun alarmNow(): AlarmSettings = alarm.first()
+
+    /** True when a Gemini API key is saved (doesn't decrypt it). */
+    val hasGeminiKey: Flow<Boolean> = store.data.map { it[GEMINI_KEY_SEALED] != null }
+
+    /** The decrypted Gemini API key, or null if none is saved. */
+    suspend fun geminiKey(): String? = store.data.first()[GEMINI_KEY_SEALED]?.let(SecretBox::decrypt)
+
+    /** Saves the key encrypted with Android Keystore; blank clears it. */
+    suspend fun setGeminiKey(key: String) {
+        val trimmed = key.trim()
+        val sealed = if (trimmed.isEmpty()) null else SecretBox.encrypt(trimmed)
+        store.edit { if (sealed == null) it.remove(GEMINI_KEY_SEALED) else it[GEMINI_KEY_SEALED] = sealed }
+    }
 
     suspend fun setAlarm(enabled: Boolean, hour: Int, minute: Int) {
         store.edit {
@@ -54,16 +67,12 @@ class Prefs(context: Context) {
         store.edit { it[STREAK_BROKEN] = false }
     }
 
-    suspend fun setPreferWhisper(value: Boolean) {
-        store.edit { it[PREFER_WHISPER] = value }
-    }
-
     private companion object {
         val ALARM_ENABLED = booleanPreferencesKey("alarm_enabled")
         val ALARM_HOUR = intPreferencesKey("alarm_hour")
         val ALARM_MINUTE = intPreferencesKey("alarm_minute")
         val STREAK_BROKEN = booleanPreferencesKey("streak_broken")
         val LAST_EMERGENCY_DISMISS = longPreferencesKey("last_emergency_dismiss")
-        val PREFER_WHISPER = booleanPreferencesKey("prefer_whisper")
+        val GEMINI_KEY_SEALED = stringPreferencesKey("gemini_key_sealed")
     }
 }

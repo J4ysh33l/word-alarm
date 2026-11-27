@@ -1,0 +1,71 @@
+package com.wordalarm.gemini
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+class GeminiClientTest {
+    private val models = listOf("a", "b", "c")
+    private val request = JSONObject()
+
+    private fun textResponse(text: String) = JSONObject().put(
+        "candidates",
+        JSONArray().put(JSONObject().put("content", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text))))),
+    ).toString()
+
+    private fun client(vararg replies: Any): Pair<GeminiClient, MutableList<String>> {
+        val called = mutableListOf<String>()
+        val queue = ArrayDeque(replies.toList())
+        return GeminiClient("k") { model, _, _ ->
+            called += model
+            when (val r = queue.removeFirst()) {
+                is HttpResult -> r
+                is IOException -> throw r
+                else -> error("bad fake")
+            }
+        } to called
+    }
+
+    @Test fun firstGoodModelWins() {
+        val (c, called) = client(HttpResult(200, textResponse("hi")))
+        val r = c.generate(models, request, GeminiClient::firstText)
+        assertEquals(GeminiOutcome.Ok("a", "hi"), r)
+        assertEquals(listOf("a"), called)
+    }
+
+    @Test fun fallsThroughOnRateLimitServerErrorAndBadOutput() {
+        val (c, called) = client(
+            HttpResult(429, "{}"),
+            HttpResult(200, textResponse("not json")),
+            HttpResult(200, textResponse("{\"ok\":1}")),
+        )
+        val r = c.generate(models, request) { GeminiClient.firstText(it)?.let(::JSONObject)?.getInt("ok") }
+        assertEquals(GeminiOutcome.Ok("c", 1), r)
+        assertEquals(models, called)
+    }
+
+    @Test fun allFailIsRetryable() {
+        val (c, _) = client(HttpResult(500, "{}"), HttpResult(503, "{}"), HttpResult(404, "{}"))
+        val r = c.generate(models, request, GeminiClient::firstText) as GeminiOutcome.Failed
+        assertTrue(r.retryLater)
+        assertEquals(3, r.errors.size)
+    }
+
+    @Test fun badKeyStopsAndIsNotRetryable() {
+        val (c, called) = client(HttpResult(400, "{\"error\":{\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"reason\":\"API_KEY_INVALID\"}]}}"))
+        val r = c.generate(models, request, GeminiClient::firstText) as GeminiOutcome.Failed
+        assertFalse(r.retryLater)
+        assertEquals(listOf("a"), called)
+    }
+
+    @Test fun offlineStopsAndIsRetryable() {
+        val (c, called) = client(IOException("no route"))
+        val r = c.generate(models, request, GeminiClient::firstText) as GeminiOutcome.Failed
+        assertTrue(r.retryLater)
+        assertEquals(listOf("a"), called)
+    }
+}

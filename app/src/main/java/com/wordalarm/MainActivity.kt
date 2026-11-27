@@ -16,13 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import com.wordalarm.alarm.AlarmActivity
 import com.wordalarm.alarm.AlarmService
 import com.wordalarm.ui.AppTheme
-import com.wordalarm.ui.BenchmarkScreen
 import com.wordalarm.ui.HomeScreen
-import com.wordalarm.ui.ImportScreen
 import com.wordalarm.ui.OnboardingScreen
 import com.wordalarm.ui.SettingsScreen
 
-enum class Screen { HOME, ONBOARDING, SETTINGS, IMPORT, BENCHMARK }
+enum class Screen { HOME, ONBOARDING, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,8 +36,6 @@ class MainActivity : ComponentActivity() {
                         Screen.HOME -> HomeScreen(onNavigate = { screen = it })
                         Screen.ONBOARDING -> OnboardingScreen(onBack = back)
                         Screen.SETTINGS -> SettingsScreen(onBack = back)
-                        Screen.IMPORT -> ImportScreen(onBack = back)
-                        Screen.BENCHMARK -> BenchmarkScreen(onBack = back)
                     }
                 }
             }

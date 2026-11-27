@@ -17,7 +17,6 @@ import com.wordalarm.alarm.AlarmScheduler
 import com.wordalarm.data.Prefs
 import com.wordalarm.data.Word
 import com.wordalarm.data.WordRepository
-import com.wordalarm.speech.ModelStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,9 +31,9 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
     val alarm by prefs.alarm.collectAsState(initial = null)
     val streakBroken by prefs.streakBroken.collectAsState(initial = false)
     val lastEmergency by prefs.lastEmergencyDismiss.collectAsState(initial = 0L)
-    val models = ModelStore(context).completeModels()
     val perms = rememberPermissionStatus()
     val scope = rememberCoroutineScope()
+    val play = rememberWordPlayer()
     // Opening the app gives today's word; tomorrow morning's alarm asks for it.
     val today by produceState<Result<Word>?>(null) {
         value = withContext(Dispatchers.IO) { runCatching { WordRepository(context).wordForDay(LocalDate.now()) } }
@@ -49,6 +48,7 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
                 Text("Today's word · tier ${w.tier}", style = MaterialTheme.typography.labelLarge)
                 Text(w.word, style = MaterialTheme.typography.headlineMedium)
                 Text(listOfNotNull(w.pos, w.ipa).joinToString("  "), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = { play(w) }) { Text("▶ Play pronunciation") }
                 Text(w.meaning, style = MaterialTheme.typography.bodyLarge)
                 Text("“${w.example}”", style = MaterialTheme.typography.bodyMedium)
                 Text("Synonyms: " + w.synonyms.joinToString(), style = MaterialTheme.typography.bodyMedium)
@@ -68,10 +68,6 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
             }
         }
         Text(alarmText)
-        Text(
-            if (models.isEmpty()) "Speech models: none imported (alarm will use typed sentence)"
-            else "Speech models: " + models.joinToString { it.label },
-        )
         if (!perms.allOk) {
             Text("Setup incomplete: some permissions are missing.", color = MaterialTheme.colorScheme.error)
         }
@@ -87,8 +83,6 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
         }
 
         Button(onClick = { onNavigate(Screen.ONBOARDING) }, Modifier.fillMaxWidth()) { Text("Setup & permissions") }
-        Button(onClick = { onNavigate(Screen.SETTINGS) }, Modifier.fillMaxWidth()) { Text("Alarm settings") }
-        Button(onClick = { onNavigate(Screen.IMPORT) }, Modifier.fillMaxWidth()) { Text("Import model") }
-        Button(onClick = { onNavigate(Screen.BENCHMARK) }, Modifier.fillMaxWidth()) { Text("Benchmark (debug)") }
+        Button(onClick = { onNavigate(Screen.SETTINGS) }, Modifier.fillMaxWidth()) { Text("Settings") }
     }
 }

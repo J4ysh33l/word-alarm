@@ -7,15 +7,14 @@ import com.wordalarm.data.Prefs
 import com.wordalarm.data.WordRepository
 import com.wordalarm.rule.SentenceRule
 import com.wordalarm.speech.AudioRecorder
-import com.wordalarm.speech.ModelStore
-import com.wordalarm.speech.SpeechEngine
+import com.wordalarm.speech.OnDeviceRecognizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDate
 
 data class AlarmUiState(
@@ -24,10 +23,9 @@ data class AlarmUiState(
     val meaning: String = "",
     /** Dataset inflections of the keyword (irregular forms included). */
     val forms: List<String> = emptyList(),
-    val modelStatus: String = "Loading speech model…",
-    val engineReady: Boolean = false,
-    /** True when no model is available, so typing is the only path. */
-    val noModel: Boolean = false,
+    val recognizerStatus: String = "",
+    /** True when the on-device recognizer can't be used, so typing is the only path. */
+    val noRecognizer: Boolean = false,
     val recording: Boolean = false,
     val recordSeconds: Float = 0f,
     val level: Float = 0f,
@@ -37,7 +35,7 @@ data class AlarmUiState(
     val lastMessage: String? = null,
     val done: Boolean = false,
 ) {
-    val typingAllowed: Boolean get() = noModel || failedAttempts >= MAX_SPOKEN_ATTEMPTS
+    val typingAllowed: Boolean get() = noRecognizer || failedAttempts >= MAX_SPOKEN_ATTEMPTS
 
     companion object {
         const val MAX_SPOKEN_ATTEMPTS = 3
@@ -51,9 +49,7 @@ data class AlarmUiState(
 
 class AlarmViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
-    private val store = ModelStore(app)
     private val recorder = AudioRecorder()
-    private var engine: SpeechEngine? = null
 
     private val _state = MutableStateFlow(AlarmUiState())
     val state: StateFlow<AlarmUiState> = _state
@@ -66,26 +62,14 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
                 else it.copy(keyword = AlarmUiState.FALLBACK_WORD, meaning = AlarmUiState.FALLBACK_MEANING)
             }
         }
-        viewModelScope.launch(Dispatchers.Default) {
-            val kind = store.preferred(prefs.preferWhisper.first())
-            if (kind == null) {
-                _state.update { it.copy(modelStatus = "No speech model imported. Type your sentence.", noModel = true) }
-                return@launch
-            }
-            try {
-                engine = SpeechEngine.load(store, kind)
-                _state.update { it.copy(modelStatus = "Using ${kind.label}", engineReady = true) }
-            } catch (t: Throwable) {
-                _state.update {
-                    it.copy(modelStatus = "Speech model failed to load (${t.message}). Type your sentence.", noModel = true)
-                }
-            }
+        if (!OnDeviceRecognizer.available(app)) {
+            _state.update { it.copy(recognizerStatus = "No offline speech recognizer on this phone. Type your sentence.", noRecognizer = true) }
         }
     }
 
     fun startRecording() {
         val s = _state.value
-        if (s.recording || s.transcribing || !s.engineReady || s.done || s.keyword.isBlank()) return
+        if (s.recording || s.transcribing || s.noRecognizer || s.done || s.keyword.isBlank()) return
         AlarmService.send(getApplication(), AlarmService.ACTION_PAUSE_SOUND)
         _state.update { it.copy(recording = true, recordSeconds = 0f, level = 0f, lastMessage = null) }
         viewModelScope.launch {
@@ -101,12 +85,17 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             _state.update { it.copy(recording = false, transcribing = true) }
-            val text = try {
-                withContext(Dispatchers.Default) { engine!!.transcribe(samples) }
-            } catch (t: Throwable) {
-                _state.update { it.copy(transcribing = false, lastMessage = "Transcription failed: ${t.message}") }
-                AlarmService.send(getApplication(), AlarmService.ACTION_RESUME_SOUND)
-                return@launch
+            // Kept for the evening Gemini feedback; the latest attempt (the passing one, if any) wins.
+            withContext(Dispatchers.IO) { runCatching { AudioRecorder.writeWav(alarmClipFile(getApplication()), samples) } }
+            val text = when (val r = OnDeviceRecognizer.transcribe(getApplication(), samples)) {
+                is OnDeviceRecognizer.Result.Text -> r.text
+                is OnDeviceRecognizer.Result.Unavailable -> {
+                    _state.update {
+                        it.copy(transcribing = false, noRecognizer = true, recognizerStatus = r.why + " Type your sentence.")
+                    }
+                    AlarmService.send(getApplication(), AlarmService.ACTION_RESUME_SOUND)
+                    return@launch
+                }
             }
             val result = _state.value.let { SentenceRule.check(text, it.keyword, it.forms) }
             if (result.passed) {
@@ -156,7 +145,11 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         recorder.stop()
-        engine?.close()
-        engine = null
+    }
+
+    companion object {
+        /** This morning's alarm sentence audio (16 kHz mono WAV). */
+        fun alarmClipFile(context: android.content.Context, day: LocalDate = LocalDate.now()) =
+            File(context.filesDir, "recordings/alarm-$day.wav")
     }
 }

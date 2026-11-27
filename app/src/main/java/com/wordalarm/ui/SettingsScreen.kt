@@ -6,6 +6,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
@@ -21,9 +22,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.wordalarm.alarm.AlarmScheduler
 import com.wordalarm.data.AlarmSettings
+import com.wordalarm.audio.WordAudio
+import com.wordalarm.audio.WordAudioJob
 import com.wordalarm.data.Prefs
+import com.wordalarm.gemini.GeminiClient
+import com.wordalarm.gemini.GeminiModels
+import com.wordalarm.gemini.GeminiOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -35,9 +45,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     val prefs = remember { Prefs(context) }
     val scope = rememberCoroutineScope()
     val saved by prefs.alarm.collectAsState(initial = null)
-    val preferWhisper by prefs.preferWhisper.collectAsState(initial = false)
 
-    ScreenScaffold(title = "Alarm settings", onBack = onBack) {
+    ScreenScaffold(title = "Settings", onBack = onBack) {
         val current = saved
         if (current == null) {
             Text("Loading…")
@@ -68,11 +77,6 @@ fun SettingsScreen(onBack: () -> Unit) {
         ) { Text("Save") }
         message?.let { Text(it) }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Use Whisper base.en for the alarm instead of Parakeet", Modifier.weight(1f))
-            Switch(checked = preferWhisper, onCheckedChange = { scope.launch { prefs.setPreferWhisper(it) } })
-        }
-
         Text("Testing", style = MaterialTheme.typography.titleMedium)
         OutlinedButton(
             onClick = {
@@ -82,5 +86,79 @@ fun SettingsScreen(onBack: () -> Unit) {
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Ring a test alarm in 30 seconds") }
+
+        GeminiKeySection(prefs)
+    }
+}
+
+@Composable
+private fun GeminiKeySection(prefs: Prefs) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val hasKey by prefs.hasGeminiKey.collectAsState(initial = false)
+    var input by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    Text("Gemini", style = MaterialTheme.typography.titleMedium)
+    Text(
+        if (hasKey) "API key saved (encrypted on this phone). Evening scoring and word audio use it."
+        else "No API key yet. Evening clips are recorded but not scored until you add one.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    OutlinedTextField(
+        value = input,
+        onValueChange = { input = it },
+        label = { Text(if (hasKey) "Replace API key" else "Gemini API key") },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row {
+        Button(
+            onClick = {
+                scope.launch {
+                    prefs.setGeminiKey(input)
+                    input = ""
+                    WordAudioJob.runNow(context)
+                    status = "Key saved. Word audio for the next ${WordAudio.BATCH} words will be made when online."
+                }
+            },
+            enabled = input.isNotBlank(),
+            modifier = Modifier.weight(1f),
+        ) { Text("Save key") }
+        OutlinedButton(
+            onClick = { scope.launch { prefs.setGeminiKey(""); status = "Key removed." } },
+            enabled = hasKey,
+            modifier = Modifier.weight(1f),
+        ) { Text("Remove") }
+    }
+    OutlinedButton(
+        onClick = {
+            status = "Testing…"
+            scope.launch {
+                status = withContext(Dispatchers.IO) { testKey(prefs) }
+            }
+        },
+        enabled = hasKey,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Test key") }
+    OutlinedButton(
+        onClick = {
+            WordAudioJob.runNow(context)
+            status = "Making word audio for the next ${WordAudio.BATCH} words in the background (needs a network)."
+        },
+        enabled = hasKey,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Make word audio now") }
+    status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+}
+
+/** One tiny text call through the scoring model list. */
+private suspend fun testKey(prefs: Prefs): String {
+    val key = prefs.geminiKey() ?: return "Couldn't read the saved key. Save it again."
+    val request = JSONObject().put("contents", GeminiClient.userContent("Reply with the single word OK."))
+    return when (val r = GeminiClient(key).generate(GeminiModels.SCORING, request, GeminiClient::firstText)) {
+        is GeminiOutcome.Ok -> "Works. ${r.model} answered."
+        is GeminiOutcome.Failed -> "Failed:\n" + r.errors.joinToString("\n")
     }
 }

@@ -124,9 +124,9 @@ private fun AlarmScreen(
                 "At least 6 words, and the word (or a form of it) must be in the sentence.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(state.modelStatus, style = MaterialTheme.typography.bodySmall)
+            if (state.recognizerStatus.isNotEmpty()) Text(state.recognizerStatus, style = MaterialTheme.typography.bodySmall)
 
-            if (!state.noModel) {
+            if (!state.noRecognizer) {
                 when {
                     !micGranted -> Text("Microphone permission is missing. Open the app and finish setup.")
                     state.recording -> {
@@ -140,7 +140,6 @@ private fun AlarmScreen(
                     }
                     else -> Button(
                         onClick = onRecord,
-                        enabled = state.engineReady,
                         modifier = Modifier.fillMaxWidth().height(64.dp),
                     ) { Text(if (state.failedAttempts == 0) "Tap and speak" else "Try again") }
                 }

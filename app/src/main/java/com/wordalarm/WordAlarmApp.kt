@@ -3,14 +3,9 @@ package com.wordalarm
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import com.wordalarm.audio.WordAudioJob
 
 class WordAlarmApp : Application() {
-    /** Scope for work that must outlive a screen, such as copying a 650 MB model file. */
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
@@ -25,6 +20,7 @@ class WordAlarmApp : Application() {
             setBypassDnd(true)
         }
         nm.createNotificationChannel(channel)
+        WordAudioJob.ensureScheduled(this)
     }
 
     companion object {

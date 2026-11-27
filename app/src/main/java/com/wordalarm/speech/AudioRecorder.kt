@@ -27,7 +27,7 @@ class AudioRecorder {
     @SuppressLint("MissingPermission")
     suspend fun record(maxSeconds: Int, onLevel: (elapsedSec: Float, level: Float) -> Unit = { _, _ -> }): FloatArray {
         stopFlag.set(false)
-        val rate = SpeechEngine.SAMPLE_RATE
+        val rate = SAMPLE_RATE
         val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
@@ -65,26 +65,33 @@ class AudioRecorder {
     }
 
     companion object {
+        const val SAMPLE_RATE = 16_000
+
+        fun floatToPcm16(samples: FloatArray): ByteArray {
+            val bb = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            for (s in samples) bb.putShort((s.coerceIn(-1f, 1f) * 32767).toInt().toShort())
+            return bb.array()
+        }
+
         fun pcm16ToFloat(pcm: ByteArray): FloatArray {
             val bb = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
             return FloatArray(bb.remaining()) { bb.get(it) / 32768f }
         }
 
         /** Saves samples as a 16-bit PCM WAV file. */
-        fun writeWav(file: File, samples: FloatArray, rate: Int = SpeechEngine.SAMPLE_RATE) {
+        fun writeWav(file: File, samples: FloatArray, rate: Int = SAMPLE_RATE) {
             file.parentFile?.mkdirs()
-            val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            for (s in samples) data.putShort((s.coerceIn(-1f, 1f) * 32767).toInt().toShort())
+            val data = floatToPcm16(samples)
             val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-                put("RIFF".toByteArray()); putInt(36 + data.capacity()); put("WAVE".toByteArray())
+                put("RIFF".toByteArray()); putInt(36 + data.size); put("WAVE".toByteArray())
                 put("fmt ".toByteArray()); putInt(16); putShort(1); putShort(1)
                 putInt(rate); putInt(rate * 2); putShort(2); putShort(16)
-                put("data".toByteArray()); putInt(data.capacity())
+                put("data".toByteArray()); putInt(data.size)
             }
             RandomAccessFile(file, "rw").use {
                 it.setLength(0)
                 it.write(header.array())
-                it.write(data.array())
+                it.write(data)
             }
         }
 
