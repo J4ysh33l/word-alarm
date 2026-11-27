@@ -15,8 +15,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      # Accepts SDK licences; the Android Gradle Plugin downloads the platform it needs.
-      - uses: android-actions/setup-android@v3
+      # The runner has the Android SDK preinstalled; accept licences so the Android Gradle
+      # Plugin can download the platform it needs (android-37.2).
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests and debug APK
         run: ./gradlew testDebugUnitTest assembleDebug --console=plain
