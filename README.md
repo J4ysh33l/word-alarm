@@ -34,6 +34,8 @@ Requirements: JDK 17+ and the Android SDK (platform `android-37.2`, build-tools 
 ./gradlew testDebugUnitTest
 ```
 
+GitHub Actions (`.github/workflows/ci.yml`) runs the same two commands on every push to `main` and every pull request, and keeps the debug APK as a downloadable artifact.
+
 The APK is at `app/build/outputs/apk/debug/app-debug.apk`. It needs Android 13 or newer.
 
 | Component | Version |
