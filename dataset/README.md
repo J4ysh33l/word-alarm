@@ -2,10 +2,10 @@
 
 `words.db` is the offline word list the app bundles (SQLite, `PRAGMA user_version = 1`, ~3.5 MB).
 Each row is one word with a meaning, an example sentence from the same sense, its origin, IPA (when Wiktionary has it),
-inflected forms, 3 synonyms, its Zipf frequency and a rarity `tier` (1 = useful but under-used … 5 = rare/hard).
+inflected forms, 2–3 synonyms, its Zipf frequency and a rarity `tier` (1 = useful but under-used … 5 = rare/hard).
 The tier is the points multiplier.
 
-Current build: 5,264 words (tier 1: 500, tier 2: 1,459, tier 3: 1,566, tier 4: 1,099, tier 5: 640).
+Current build: see the counts printed by the builder (about 6,400 words; tier 1 capped at 500).
 
 ## Rules the builder applies
 - Single lowercase English words: nouns, verbs, adjectives and adverbs. No proper nouns.
@@ -20,12 +20,13 @@ Current build: 5,264 words (tier 1: 500, tier 2: 1,459, tier 3: 1,566, tier 4: 1
   Only slurs are dropped, both as words and as synonyms.
 - The meaning and the example come from the same sense, taken from the word's first 3 main senses.
   The example is an editor-written usage example, or else a quotation from 1950 or later.
-  Archaic spellings and multi-line quotations are rejected.
-- The word must have an origin and at least 3 synonyms. Synonyms come only from the chosen sense (Wiktionary) and the first 3 WordNet senses plus similar adjectives,
-  and must be the same part of speech.
+  Archaic spellings (ſ, thou, quoth…), verse and multi-line quotations are rejected.
+- The word must have an origin and at least 2 synonyms (up to 3 are kept).
+  Synonyms come only from the chosen sense (Wiktionary) and the first 3 WordNet senses plus similar adjectives.
+  They must be the same part of speech and must not be spelling variants of the word (*endeavor*/*endeavour*).
 
 Why there aren't more: the limit is how many words have complete data in Wiktionary, not file size.
-Each row is under 1 KB. Most candidate words fail on synonyms (fewer than 3 for the right sense) or on having no usage example.
+Each row is under 1 KB. Most candidate words fail on synonyms or on having no usage example.
 
 ## Rebuild
 ```powershell
@@ -44,7 +45,7 @@ CREATE TABLE words (
   word TEXT NOT NULL UNIQUE, pos TEXT NOT NULL,
   ipa TEXT,                -- NULL when Wiktionary has no IPA
   meaning TEXT NOT NULL, example TEXT NOT NULL, etymology TEXT NOT NULL,
-  synonyms TEXT NOT NULL,  -- JSON array of 3 strings
+  synonyms TEXT NOT NULL,  -- JSON array of 2-3 strings
   forms TEXT NOT NULL,     -- JSON array of {form, tags}
   zipf REAL NOT NULL, tier INTEGER NOT NULL
 );

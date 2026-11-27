@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from build_words import build_row, clean_etymology, finalize_synonyms, pick_forms, tier_for
+from build_words import build_row, clean_etymology, finalize_synonyms, is_spelling_variant, pick_forms, tier_for
 
 ZIPF = {"ephemeral": 3.3, "fleeting": 3.4, "transient": 3.3, "brief": 4.6, "momentary": 2.9}
 
@@ -48,7 +48,7 @@ class TestBuildWords(unittest.TestCase):
     def test_offensive_synonym_dropped(self):
         row = build(entry())
         self.assertEqual(json.loads(finalize_synonyms(row, {"brief"})["synonyms"]), ["fleeting", "transient", "momentary"])
-        self.assertIsNone(finalize_synonyms(row, {"brief", "momentary"}))
+        self.assertIsNone(finalize_synonyms(row, {"brief", "momentary", "transient"}))
         self.assertEqual(json.loads(finalize_synonyms(row, set())["synonyms"]), ["fleeting", "transient", "brief"])
 
     def test_example_must_match_meaning(self):
@@ -59,7 +59,10 @@ class TestBuildWords(unittest.TestCase):
 
     def test_rejects(self):
         self.assertIsNone(build(entry(senses=[{"glosses": ["Damn."], "examples": [{"text": "It isn't worth a darn."}]}])))
-        self.assertIsNone(build(entry(), wordnet=()))  # only 2 synonyms
+        self.assertIsNotNone(build(entry(), wordnet=()))  # 2 synonyms is enough
+        lone = entry()
+        lone["senses"][0]["synonyms"] = [{"word": "fleeting"}]
+        self.assertIsNone(build(lone, wordnet=()))  # 1 synonym is not
         self.assertIsNone(build(entry(etymology_text=None)))  # no origin
         self.assertIsNone(build(entry(sounds=[]))["ipa"])     # IPA optional
         self.assertIsNone(build(entry(pos="name")))    # proper noun
@@ -72,6 +75,11 @@ class TestBuildWords(unittest.TestCase):
         noun = entry(pos="noun")
         self.assertIsNone(build_row(noun, lambda w: ZIPF.get(w, 0), lambda w, p: ["brief", "momentary"], lambda w: "noun.artifact"))
         self.assertIsNotNone(build_row(noun, lambda w: ZIPF.get(w, 0), lambda w, p: ["brief", "momentary"], lambda w: "noun.feeling"))
+
+    def test_spelling_variants_not_synonyms(self):
+        self.assertTrue(is_spelling_variant("endeavor", "endeavour"))
+        self.assertTrue(is_spelling_variant("consistency", "consistence"))
+        self.assertFalse(is_spelling_variant("ephemeral", "fleeting"))
 
     def test_vulgar_kept(self):
         e = entry()

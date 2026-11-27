@@ -7,6 +7,7 @@ Sources (downloaded separately, see dataset/README.md):
 
 Usage: python build_words.py <kaikki-English.jsonl.gz> [out.db]
 """
+import difflib
 import gzip
 import json
 import random
@@ -26,13 +27,14 @@ JARGON_TOPICS = {"chemistry", "biology", "medicine", "anatomy", "zoology", "bota
 # WordNet noun categories that are concrete things (car, port, sunlight): no expressive value, dropped.
 CONCRETE_NOUNS = {"noun.artifact", "noun.animal", "noun.plant", "noun.food", "noun.body", "noun.object",
                   "noun.substance", "noun.location", "noun.quantity", "noun.time", "noun.shape"}
-ARCHAIC_TEXT = re.compile(r"ſ|\b(?i:thee|thou|thy|hath|doth|ye)\b")  # not global re.I: it case-folds ſ to s
+ARCHAIC_TEXT = re.compile(r"ſ|\b(?i:thee|thou|thy|hath|doth|ye|quoth|methinks|'tis)\b")  # not global re.I: it case-folds ſ to s
 FORM_TAGS = {"plural", "past", "participle", "present", "third-person", "comparative", "superlative"}
 BAD_FORM_TAGS = {"alternative", "obsolete", "nonstandard", "colloquial", "dialectal", "archaic", "rare", "table-tags", "inflection-template"}
 # Zipf lower bounds for tiers 1..5 (1 = useful but under-used, 5 = rare/hard). Below the last bound: too obscure.
 TIER_BOUNDS = [(4.0, 1), (3.4, 2), (2.8, 3), (2.2, 4), (1.6, 5)]
 MAX_ZIPF = 4.6  # above this the word is everyday vocabulary (sad, beautiful): nothing to learn
 TIER1_CAP = 500
+MIN_SYNONYMS = 2  # up to 3 are kept; 2 allowed so harder words with few listed synonyms still qualify
 WORD_RE = re.compile(r"^[a-z]{3,}$")
 
 
@@ -72,7 +74,7 @@ def pick_example(sense):
     best = None
     for e in sense.get("examples", []):
         t = e.get("text", "").strip()
-        if not 15 <= len(t) <= 200 or "\n" in t or ARCHAIC_TEXT.search(t):  # \n: poems, multi-line quotes
+        if not 15 <= len(t) <= 200 or "\n" in t or " / " in t or ARCHAIC_TEXT.search(t):  # \n, " / ": verse
             continue
         if e.get("type") == "example":
             return t
@@ -113,6 +115,11 @@ def pick_ipa(entry):
     return None
 
 
+def is_spelling_variant(a, b):
+    """endeavor/endeavour, furor/furore, consistency/consistence: same word, not a synonym."""
+    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
 def collect_synonyms(word, entry, sense, wordnet_lookup, zipf_of, blocked, same_pos=lambda w, p: True):
     # Only the chosen sense's synonyms and WordNet's closest senses: other senses give wrong ones (bleeding -> "curse").
     p = POS_MAP[entry["pos"]]
@@ -121,15 +128,15 @@ def collect_synonyms(word, entry, sense, wordnet_lookup, zipf_of, blocked, same_
     for c in cands:
         c = c.strip().lower()
         if (WORD_RE.match(c) and c != word and c not in blocked and c not in out and zipf_of(c) > 1.5
-                and same_pos(c, p)):
+                and same_pos(c, p) and not is_spelling_variant(word, c)):
             out.append(c)
     return out  # trimmed to 3 after offensive words are known (see finalize_synonyms)
 
 
 def finalize_synonyms(row, slurs):
-    """Drop slur synonyms and keep 3; None if fewer than 3 remain."""
+    """Drop slur synonyms and keep up to 3; None if fewer than MIN_SYNONYMS remain."""
     syns = [s for s in json.loads(row["synonyms"]) if s not in slurs][:3]
-    if len(syns) < 3:
+    if len(syns) < MIN_SYNONYMS:
         return None
     return {**row, "synonyms": json.dumps(syns)}
 
@@ -153,7 +160,7 @@ def build_row(entry, zipf_of, wordnet_lookup, noun_kind=lambda w: None, same_pos
         return None
     forms = pick_forms(entry, word)
     syns = collect_synonyms(word, entry, sense, wordnet_lookup, zipf_of, {f["form"] for f in forms}, same_pos)
-    if len(syns) < 3:
+    if len(syns) < MIN_SYNONYMS:
         return None
     return {"word": word, "pos": entry["pos"], "ipa": ipa, "meaning": sense["glosses"][-1],
             "example": example, "etymology": ety, "synonyms": json.dumps(syns),
@@ -169,7 +176,7 @@ CREATE TABLE words (
   meaning TEXT NOT NULL,
   example TEXT NOT NULL,
   etymology TEXT NOT NULL,
-  synonyms TEXT NOT NULL,  -- JSON array of 3 strings
+  synonyms TEXT NOT NULL,  -- JSON array of 2-3 strings
   forms TEXT NOT NULL,     -- JSON array of {form, tags}
   zipf REAL NOT NULL,
   tier INTEGER NOT NULL    -- 1 (common) .. 5 (rare); points multiplier
