@@ -90,7 +90,7 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                 }
 
                 val canAdd = !state.alreadyDone && !state.recording && !state.noMoreReviews && plan.reviews.size < com.wordalarm.data.Review.MAX_REVIEWS
-                if (!state.alreadyDone && (plan.reviews.isNotEmpty() || canAdd)) {
+                if (plan.reviews.isNotEmpty() || canAdd) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle("Also use", Modifier.weight(1f))
                         if (canAdd) androidx.compose.material3.TextButton(onClick = vm::addReview, Modifier.padding(top = 16.dp)) {

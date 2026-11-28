@@ -38,6 +38,13 @@ class Prefs(context: Context) {
         store.edit { it[THEME] = mode }
     }
 
+    /** The preset voice that reads the "Perfect voice" version. */
+    val perfectVoice: Flow<String> = store.data.map { it[PERFECT_VOICE] ?: com.wordalarm.evening.PerfectVoice.DEFAULT_VOICE }
+
+    suspend fun setPerfectVoice(voice: String) {
+        store.edit { it[PERFECT_VOICE] = voice }
+    }
+
     /** True when a Gemini API key is saved (doesn't decrypt it). */
     val hasGeminiKey: Flow<Boolean> = store.data.map { it[GEMINI_KEY_SEALED] != null }
 
@@ -76,5 +83,6 @@ class Prefs(context: Context) {
         val ATTEMPTS = intPreferencesKey("alarm_attempts")
         val SAVED_VOLUME = intPreferencesKey("saved_alarm_volume")
         val THEME = stringPreferencesKey("theme")
+        val PERFECT_VOICE = stringPreferencesKey("perfect_voice")
     }
 }

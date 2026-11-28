@@ -61,7 +61,13 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             val day = SessionDay.of(LocalDateTime.now())
-            runCatching { (repo.get(day) != null) to repo.plan(day) }
+            runCatching {
+                val sent = repo.get(day)
+                val plan = repo.plan(day)
+                // Practice uses the words of the clip that was sent, including any added with +.
+                val words = com.wordalarm.data.WordRepository(app)
+                (sent != null) to (sent?.let { plan.copy(reviews = it.reviews.mapNotNull(words::load)) } ?: plan)
+            }
                 .onSuccess { (done, plan) -> _state.update { it.copy(plan = plan, alreadyDone = done, practiceLeft = Practice.left(app, day)) } }
                 .onFailure { e -> _state.update { it.copy(loadError = e.message ?: e.toString()) } }
         }

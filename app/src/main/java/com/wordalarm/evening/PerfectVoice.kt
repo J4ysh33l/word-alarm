@@ -12,6 +12,7 @@ import com.wordalarm.gemini.Scoring
 import com.wordalarm.gemini.WordAudioTts
 import com.wordalarm.speech.AudioRecorder
 import com.wordalarm.ui.feedbackParts
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.io.File
 
@@ -21,8 +22,34 @@ import java.io.File
  * Saved next to the clip as perfect-<day>.ogg (or .wav) plus perfect-<day>.txt.
  */
 object PerfectVoice {
-    /** A firm, deeper male preset: closer to the speaker's ~120-130 Hz range than the word-audio voice. */
-    const val VOICE = "Orus"
+    /** Preset voices offered in Settings: name to Google's one-word style. Deeper male voices first. */
+    val VOICES = listOf("Orus" to "Firm", "Charon" to "Informative", "Iapetus" to "Clear", "Algenib" to "Gravelly", "Puck" to "Upbeat")
+    const val DEFAULT_VOICE = "Orus"
+    private const val DEMO_LINE = "Here is how your practice could sound: clear, confident, and easy to follow."
+
+    private fun demoFile(context: Context, voice: String, ext: String) = File(File(context.filesDir, "voice-demos").apply { mkdirs() }, "$voice.$ext")
+
+    /**
+     * The voice's demo clip. Made once with one short TTS call the first time it's played, then
+     * kept on the phone, so later plays cost nothing. Returns the file, or the error text.
+     */
+    suspend fun demo(context: Context, voice: String): Result<File> {
+        listOf("ogg", "wav").map { demoFile(context, voice, it) }.firstOrNull { it.exists() }?.let { return Result.success(it) }
+        val key = Prefs(context).geminiKey() ?: return Result.failure(Exception("Add your Gemini API key first."))
+        return when (val r = ApiLog.client(context, key, "voice demo").generate(GeminiModels.TTS, WordAudioTts.speech("Say warmly and clearly: $DEMO_LINE", voice), WordAudioTts::parse)) {
+            is GeminiOutcome.Ok -> Result.success(save(demoFile(context, voice, "ogg"), r.value))
+            is GeminiOutcome.Failed -> Result.failure(Exception(r.errors.joinToString("\n")))
+        }
+    }
+
+    /** Writes [clips] as Opus at [ogg], or WAV next to it if this phone can't encode Opus. */
+    private fun save(ogg: File, clips: WordAudioTts.Clips): File {
+        val pcm = clips.clips.single()
+        if (OpusWriter.write(ogg, pcm, clips.rate)) return ogg
+        return File(ogg.path.removeSuffix(".ogg") + ".wav").also {
+            AudioRecorder.writeWav(it, FloatArray(pcm.size) { i -> pcm[i] / 32768f }, clips.rate)
+        }
+    }
 
     data class Made(val audio: File, val script: String)
 
@@ -67,17 +94,15 @@ object PerfectVoice {
 
         val cue = "Say this like a confident, engaging speaker, with clear articulation, a steady unhurried pace, " +
             "and natural rises and falls in pitch that stress the key words: $script"
-        val clips = when (val r = ApiLog.client(context, key, "perfect voice").generate(GeminiModels.TTS, WordAudioTts.speech(cue, VOICE), WordAudioTts::parse)) {
+        val voice = Prefs(context).perfectVoice.first()
+        val clips = when (val r = ApiLog.client(context, key, "perfect voice").generate(GeminiModels.TTS, WordAudioTts.speech(cue, voice), WordAudioTts::parse)) {
             is GeminiOutcome.Ok -> r.value
             is GeminiOutcome.Failed -> return "Couldn't make the voice:\n" + r.errors.joinToString("\n")
         }
 
         val base = base(s)
         listOf("ogg", "wav").forEach { File("$base.$it").delete() }
-        val pcm = clips.clips.single()
-        if (!OpusWriter.write(File("$base.ogg"), pcm, clips.rate)) {
-            AudioRecorder.writeWav(File("$base.wav"), FloatArray(pcm.size) { pcm[it] / 32768f }, clips.rate) // phone can't encode Opus
-        }
+        save(File("$base.ogg"), clips)
         File("$base.txt").writeText(script)
         return null
     }

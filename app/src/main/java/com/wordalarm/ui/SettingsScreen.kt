@@ -5,6 +5,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.draw.clip
+import com.wordalarm.evening.PerfectVoice
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
@@ -193,6 +201,58 @@ private fun GeminiKeySection(prefs: Prefs) {
     ) { Text("Make word audio now") }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     status?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+    }
+    PerfectVoicePicker(prefs)
+}
+
+/** Which preset voice reads "Perfect voice". Each demo is made once on first play, then plays offline. */
+@Composable
+private fun PerfectVoicePicker(prefs: Prefs) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val chosen by prefs.perfectVoice.collectAsState(initial = PerfectVoice.DEFAULT_VOICE)
+    val play = rememberClipPlayer()
+    var loading by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    SectionTitle("Perfect voice")
+    Group(spacing = 0.dp, padding = 8.dp) {
+        Text(
+            "The voice that reads your clip back, corrected. Tap ▶ to hear it: the first play downloads a short demo once, after that it plays offline.",
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        PerfectVoice.VOICES.forEach { (voice, style) ->
+            Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { scope.launch { prefs.setPerfectVoice(voice) } }.padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = chosen == voice, onClick = { scope.launch { prefs.setPerfectVoice(voice) } })
+                Column(Modifier.weight(1f)) {
+                    Text(voice, style = MaterialTheme.typography.titleMedium)
+                    Text(style, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (loading == voice) {
+                    CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp)
+                } else {
+                    IconButton(
+                        onClick = {
+                            loading = voice
+                            error = null
+                            scope.launch {
+                                withContext(Dispatchers.IO) { PerfectVoice.demo(context, voice) }
+                                    .onSuccess { play(it.path) }
+                                    .onFailure { error = "Couldn't make the $voice demo: ${it.message}" }
+                                loading = null
+                            }
+                        },
+                        enabled = loading == null,
+                    ) { Icon(Icons.Filled.PlayArrow, "Play $voice demo") }
+                }
+            }
+        }
+        error?.let { Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     }
 }
 
