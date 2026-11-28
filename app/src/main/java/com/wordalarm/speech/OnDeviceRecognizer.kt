@@ -11,6 +11,7 @@ import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -26,6 +27,7 @@ import kotlin.coroutines.resume
  * The language is the phone's default locale.
  */
 object OnDeviceRecognizer {
+    private const val TAG = "OnDeviceRecognizer"
 
     sealed interface Result {
         /** Empty when nothing was understood. */
@@ -36,16 +38,17 @@ object OnDeviceRecognizer {
 
     fun available(context: Context): Boolean = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
-    /** Transcribes 16 kHz mono [samples]. Gives up after [timeoutMs]. */
-    suspend fun transcribe(context: Context, samples: FloatArray, timeoutMs: Long = 20_000): Result {
+    /** Transcribes 16 kHz mono [samples], nudged towards [hints]. Gives up after [timeoutMs]. */
+    suspend fun transcribe(context: Context, samples: FloatArray, hints: List<String> = emptyList(), timeoutMs: Long = 20_000): Result {
         if (!available(context)) return Result.Unavailable("This phone has no on-device speech recognizer.")
         val pcm = AudioRecorder.floatToPcm16(samples)
+        Log.i(TAG, "transcribing ${samples.size / AudioRecorder.SAMPLE_RATE.toFloat()} s, peak ${samples.maxOfOrNull { kotlin.math.abs(it) }}")
         return withTimeoutOrNull(timeoutMs) {
-            withContext(Dispatchers.Main) { recognize(context, pcm) }
+            withContext(Dispatchers.Main) { recognize(context, pcm, hints) }
         } ?: Result.Unavailable("The speech recognizer did not answer.")
     }
 
-    private suspend fun recognize(context: Context, pcm: ByteArray): Result = suspendCancellableCoroutine { cont ->
+    private suspend fun recognize(context: Context, pcm: ByteArray, hints: List<String>): Result = suspendCancellableCoroutine { cont ->
         val (readEnd, writeEnd) = ParcelFileDescriptor.createPipe()
         val sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         val main = Handler(Looper.getMainLooper())
@@ -57,30 +60,57 @@ object OnDeviceRecognizer {
             cleanup()
             if (cont.isActive) cont.resume(r)
         }
+        // This recognizer returns empty onResults for recorded audio and hands the words over in
+        // pieces. A segmented session gives each piece to onSegmentResults; we join them at the end.
+        val segments = mutableListOf<String>()
+        var lastPartial = ""
+        fun best(b: android.os.Bundle?) =
+            b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        fun heard() = segments.joinToString(" ").ifBlank { lastPartial }
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: android.os.Bundle?) {
-                val best = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                finish(Result.Text(best.orEmpty().trim()))
+                Log.i(TAG, "results: ${best(results)}")
+                finish(Result.Text(best(results).ifBlank { heard() }))
             }
 
-            override fun onError(error: Int) = finish(
-                when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Result.Text("")
-                    else -> Result.Unavailable("Speech recognizer error: ${errorName(error)}")
-                },
-            )
+            override fun onSegmentResults(segmentResults: android.os.Bundle) {
+                best(segmentResults).takeIf { it.isNotBlank() }?.let { segments += it }
+                Log.i(TAG, "segment: ${best(segmentResults)}")
+            }
+
+            override fun onEndOfSegmentedSession() {
+                Log.i(TAG, "session end: ${heard()}")
+                finish(Result.Text(heard()))
+            }
+
+            override fun onPartialResults(partialResults: android.os.Bundle?) {
+                best(partialResults).takeIf { it.isNotBlank() }?.let { lastPartial = it }
+            }
+
+            override fun onError(error: Int) {
+                Log.i(TAG, "error ${errorName(error)}, heard: ${heard()}")
+                finish(
+                    when {
+                        heard().isNotBlank() -> Result.Text(heard())
+                        error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Result.Text("")
+                        else -> Result.Unavailable("Speech recognizer error: ${errorName(error)}")
+                    },
+                )
+            }
 
             override fun onReadyForSpeech(params: android.os.Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
-            override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
             override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
         })
         sr.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+                .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(hints.filter { it.isNotBlank() }))
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, readEnd)
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)

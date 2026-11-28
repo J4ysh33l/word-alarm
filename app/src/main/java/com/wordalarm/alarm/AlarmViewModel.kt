@@ -41,7 +41,7 @@ data class AlarmUiState(
 
     companion object {
         const val MAX_SPOKEN_ATTEMPTS = 3
-        const val MAX_RECORD_SECONDS = 15
+        const val MAX_RECORD_SECONDS = 30
 
         /** Used only if the word database can't be read, so the alarm is never impossible to pass. */
         const val FALLBACK_WORD = "ephemeral"
@@ -94,7 +94,7 @@ class AlarmViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(recording = false, transcribing = true) }
             // Kept for the evening Gemini feedback; the latest attempt (the passing one, if any) wins.
             withContext(Dispatchers.IO) { runCatching { saveAlarmClip(getApplication(), samples) } }
-            val text = when (val r = OnDeviceRecognizer.transcribe(getApplication(), samples)) {
+            val text = when (val r = OnDeviceRecognizer.transcribe(getApplication(), samples, hints = _state.value.let { listOf(it.keyword) + it.forms })) {
                 is OnDeviceRecognizer.Result.Text -> r.text
                 is OnDeviceRecognizer.Result.Unavailable -> {
                     _state.update {
