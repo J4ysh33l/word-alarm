@@ -48,7 +48,7 @@ private data class HomeData(val day: LocalDate, val word: Word, val session: Ses
 fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) {
     val context = LocalContext.current
     val perms = rememberPermissionStatus() // also refreshes this screen on resume
-    val play = rememberWordPlayer()
+    val player = rememberAudioPlayer()
     val data by produceState<Result<HomeData>?>(null, perms) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -83,7 +83,7 @@ fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) 
                     Pill(if (d.streak > 0) "${d.streak}-day streak" else "No streak yet", c.tertiaryContainer, c.onTertiaryContainer)
                     Pill("${d.points} points", c.surfaceContainerHigh, c.onSurface, Icons.Filled.Star)
                 }
-                WordHero(d.word, onPlay = { play(d.word) })
+                WordHero(d.word, player)
 
                 if (d.session == null) {
                     Button(
@@ -129,7 +129,7 @@ fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) 
             onClick = { onNavigate(Screen.SETTINGS) },
         )
 
-        d?.let { WordDetails(it.word) }
+        d?.let { WordDetails(it.word, player) }
     }
 }
 

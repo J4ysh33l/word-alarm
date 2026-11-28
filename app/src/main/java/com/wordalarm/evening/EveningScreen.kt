@@ -46,7 +46,7 @@ import com.wordalarm.ui.SectionTitle
 import com.wordalarm.ui.WordDetails
 import com.wordalarm.ui.WordHero
 import com.wordalarm.ui.clock
-import com.wordalarm.ui.rememberWordPlayer
+import com.wordalarm.ui.rememberAudioPlayer
 import com.wordalarm.ui.timeLeft
 import java.time.LocalDate
 
@@ -54,7 +54,7 @@ import java.time.LocalDate
 fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: EveningViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
-    val play = rememberWordPlayer()
+    val player = rememberAudioPlayer()
     var permTick by remember { mutableIntStateOf(0) }
     val micGranted = remember(permTick) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -70,7 +70,7 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
             plan == null -> Text("Loading…", color = c.onSurfaceVariant)
             else -> {
                 Text(timeLeft(plan.day), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
-                WordHero(plan.word, onPlay = { play(plan.word) })
+                WordHero(plan.word, player)
 
                 if (state.alreadyDone) {
                     Group {
@@ -84,7 +84,7 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                         Button(onClick = { onResult(plan.day) }, Modifier.fillMaxWidth()) { Text("See results") }
                     }
                     if (state.practiceLeft <= 0 && state.draftPath == null) {
-                        WordDetails(plan.word)
+                        WordDetails(plan.word, player)
                         return@ScreenScaffold
                     }
                 }
@@ -112,7 +112,7 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                                     Text(r.word, style = MaterialTheme.typography.titleLarge)
                                     Text("${r.pos} · ${r.meaning}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                                 }
-                                PlayButton({ play(r) }, "Play ${r.word}", size = 44.dp)
+                                PlayButton({ player.toggleWord(r) }, "Play ${r.word}", size = 44.dp, playing = player.playing == player.wordKey(r))
                             }
                         }
                     }
@@ -176,7 +176,7 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                 state.message?.let { Notice(it) }
 
                 SectionTitle("About the word")
-                WordDetails(plan.word)
+                WordDetails(plan.word, player)
             }
         }
     }

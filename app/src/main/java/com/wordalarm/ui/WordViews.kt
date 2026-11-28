@@ -27,7 +27,7 @@ import com.wordalarm.data.Word
 
 /** Today's word as the screen's hero: tier, headword, pronunciation and meaning. */
 @Composable
-fun WordHero(w: Word, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+fun WordHero(w: Word, player: AudioPlayer, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Group(modifier, color = c.primaryContainer, padding = 24.dp, spacing = 8.dp) {
         Pill("Tier ${w.tier} · ×${w.tier} points", c.surfaceContainerLowest.copy(alpha = 0.7f), c.onPrimaryContainer)
@@ -45,7 +45,7 @@ fun WordHero(w: Word, onPlay: () -> Unit, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodyLarge,
                 color = c.onPrimaryContainer,
             )
-            PlayButton(onPlay, "Play pronunciation of ${w.word}")
+            PlayButton({ player.toggleWord(w) }, "Play pronunciation of ${w.word}", playing = player.playing == player.wordKey(w))
         }
         Text(w.meaning, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, color = c.onPrimaryContainer)
     }
@@ -54,9 +54,9 @@ fun WordHero(w: Word, onPlay: () -> Unit, modifier: Modifier = Modifier) {
 /** Example, synonyms, forms and origin, under the hero. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun WordDetails(w: Word) {
+fun WordDetails(w: Word, player: AudioPlayer = rememberAudioPlayer()) {
     val c = MaterialTheme.colorScheme
-    val speak = rememberSpeaker()
+    val speak = player
     Group {
         Text("“${w.example}”", style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
         if (w.synonyms.isNotEmpty()) Labeled("Synonyms · tap to hear") { SpeakChips(w.synonyms, speak) }
@@ -82,7 +82,7 @@ private val LABEL_TERMS = mapOf(
 
 /** Folded "Word family" row: up to 4 useful forms, each with a plain label, example and an optional tip. */
 @Composable
-private fun WordFamily(w: Word, speak: (String) -> Unit) {
+private fun WordFamily(w: Word, speak: AudioPlayer) {
     val c = MaterialTheme.colorScheme
     val openGlossary = LocalOpenGlossary.current
     var open by androidx.compose.runtime.saveable.rememberSaveable(w.word) { androidx.compose.runtime.mutableStateOf(false) }
@@ -128,8 +128,9 @@ private fun WordFamily(w: Word, speak: (String) -> Unit) {
                         }
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    androidx.compose.material3.IconButton(onClick = { speak(m.form) }) {
-                        androidx.compose.material3.Icon(AppIcons.Speaker, "Hear ${m.form}", tint = c.primary)
+                    androidx.compose.material3.IconButton(onClick = { speak.toggleSpeech("say:${m.form}", m.form) }) {
+                        val on = speak.playing == "say:${m.form}"
+                        androidx.compose.material3.Icon(if (on) AppIcons.Pause else AppIcons.Speaker, if (on) "Stop" else "Hear ${m.form}", tint = c.primary)
                     }
                 }
                 Text(m.example, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic)
@@ -157,12 +158,12 @@ private fun Labeled(label: String, content: @Composable () -> Unit) {
 /** Tap-to-hear chips for short words (synonyms, antonyms). */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun SpeakChips(items: List<String>, speak: (String) -> Unit) {
+private fun SpeakChips(items: List<String>, speak: AudioPlayer) {
     val c = MaterialTheme.colorScheme
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEach { item ->
             androidx.compose.material3.Surface(
-                onClick = { speak(item) },
+                onClick = { speak.toggleSpeech("say:$item", item) },
                 shape = androidx.compose.foundation.shape.CircleShape,
                 color = c.secondaryContainer,
                 contentColor = c.onSecondaryContainer,
@@ -173,7 +174,8 @@ private fun SpeakChips(items: List<String>, speak: (String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    androidx.compose.material3.Icon(AppIcons.Speaker, "Hear $item", Modifier.size(18.dp))
+                    val on = speak.playing == "say:$item"
+                    androidx.compose.material3.Icon(if (on) AppIcons.Pause else AppIcons.Speaker, if (on) "Stop" else "Hear $item", Modifier.size(18.dp))
                     Text(item, style = MaterialTheme.typography.labelLarge)
                 }
             }

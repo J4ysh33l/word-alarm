@@ -138,7 +138,8 @@ fun Notice(text: String, modifier: Modifier = Modifier, trailing: @Composable ((
 
 /** Round filled play button. */
 @Composable
-fun PlayButton(onClick: () -> Unit, description: String, size: Dp = 56.dp) {
+/** Play/stop toggle: shows pause while [playing]. */
+fun PlayButton(onClick: () -> Unit, description: String, size: Dp = 56.dp, playing: Boolean = false) {
     FilledIconButton(
         onClick = onClick,
         modifier = Modifier.size(size),
@@ -146,7 +147,9 @@ fun PlayButton(onClick: () -> Unit, description: String, size: Dp = 56.dp) {
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
         ),
-    ) { Icon(Icons.Filled.PlayArrow, contentDescription = description, Modifier.size(size * 0.5f)) }
+    ) {
+        Icon(if (playing) AppIcons.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Stop" else description, Modifier.size(size * 0.5f))
+    }
 }
 
 /** "1:05" style duration. */

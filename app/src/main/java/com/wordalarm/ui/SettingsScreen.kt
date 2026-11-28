@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
@@ -205,54 +206,67 @@ private fun GeminiKeySection(prefs: Prefs) {
     PerfectVoicePicker(prefs)
 }
 
-/** Which preset voice reads "Perfect voice". Each demo is made once on first play, then plays offline. */
+/** Which preset voice reads "Perfect voice": a dropdown plus a demo button. Each demo is made once on first play, then plays offline. */
 @Composable
 private fun PerfectVoicePicker(prefs: Prefs) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chosen by prefs.perfectVoice.collectAsState(initial = PerfectVoice.DEFAULT_VOICE)
-    val play = rememberClipPlayer()
-    var loading by remember { mutableStateOf<String?>(null) }
+    val player = rememberAudioPlayer()
+    var open by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    fun label(v: String) = "$v · " + (PerfectVoice.VOICES.toMap()[v] ?: "")
 
     SectionTitle("Perfect voice")
-    Group(spacing = 0.dp, padding = 8.dp) {
-        Text(
-            "The voice that reads your clip back, corrected. Tap ▶ to hear it: the first play downloads a short demo once, after that it plays offline.",
-            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        PerfectVoice.VOICES.forEach { (voice, style) ->
-            Row(
-                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { scope.launch { prefs.setPerfectVoice(voice) } }.padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = chosen == voice, onClick = { scope.launch { prefs.setPerfectVoice(voice) } })
-                Column(Modifier.weight(1f)) {
-                    Text(voice, style = MaterialTheme.typography.titleMedium)
-                    Text(style, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Group {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.medium) {
+                    Text(label(chosen), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Icon(androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown, "Choose voice")
                 }
-                if (loading == voice) {
-                    CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp)
-                } else {
-                    IconButton(
-                        onClick = {
-                            loading = voice
-                            error = null
-                            scope.launch {
-                                withContext(Dispatchers.IO) { PerfectVoice.demo(context, voice) }
-                                    .onSuccess { play(it.path) }
-                                    .onFailure { error = "Couldn't make the $voice demo: ${it.message}" }
-                                loading = null
-                            }
-                        },
-                        enabled = loading == null,
-                    ) { Icon(Icons.Filled.PlayArrow, "Play $voice demo") }
+                androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    PerfectVoice.VOICES.forEach { (voice, _) ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(label(voice)) },
+                            leadingIcon = if (voice == chosen) ({ Icon(Icons.Filled.CheckCircle, null) }) else null,
+                            onClick = {
+                                open = false
+                                player.stop()
+                                scope.launch { prefs.setPerfectVoice(voice) }
+                            },
+                        )
+                    }
                 }
             }
+            if (loading) {
+                CircularProgressIndicator(Modifier.padding(12.dp).size(32.dp), strokeWidth = 2.5.dp)
+            } else {
+                PlayButton(
+                    onClick = {
+                        if (player.playing != null) return@PlayButton player.stop()
+                        loading = true
+                        error = null
+                        scope.launch {
+                            withContext(Dispatchers.IO) { PerfectVoice.demo(context, chosen) }
+                                .onSuccess { player.toggleFile("demo:$chosen", it.path) }
+                                .onFailure { error = "Couldn't make the $chosen demo: ${it.message}" }
+                            loading = false
+                        }
+                    },
+                    description = "Play $chosen demo",
+                    size = 52.dp,
+                    playing = player.playing == "demo:$chosen",
+                )
+            }
         }
-        error?.let { Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        Text(
+            "Reads your clip back, corrected. The first play of each demo downloads it once; after that it plays offline.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     }
 }
 
