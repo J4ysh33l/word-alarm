@@ -92,8 +92,8 @@ object PerfectVoice {
             is GeminiOutcome.Failed -> return "Couldn't write the script:\n" + r.errors.joinToString("\n")
         }
 
-        val cue = "Say this like a confident, engaging speaker, with clear articulation, a steady unhurried pace, " +
-            "and natural rises and falls in pitch that stress the key words: $script"
+        // Keep the cue short: a long one is read aloud as part of the text.
+        val cue = "Say confidently, with lively intonation: $script"
         val voice = Prefs(context).perfectVoice.first()
         val clips = when (val r = ApiLog.client(context, key, "perfect voice").generate(GeminiModels.TTS, WordAudioTts.speech(cue, voice), WordAudioTts::parse)) {
             is GeminiOutcome.Ok -> r.value
