@@ -39,6 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Modifier
@@ -46,6 +50,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wordalarm.audio.ClipDecoder
+import com.wordalarm.audio.Pitch
 import com.wordalarm.data.Points
 import com.wordalarm.data.Prefs
 import com.wordalarm.data.Session
@@ -139,8 +145,63 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
 
         if (s.scored) Feedback(s)
 
-        SectionTitle("Pitch")
-        Group { PitchGraph(s.pitch, s.monotone) }
+        var pitchHelp by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle("Pitch", Modifier.weight(1f))
+            androidx.compose.material3.IconButton(onClick = { pitchHelp = true }, Modifier.padding(top = 16.dp)) {
+                Icon(AppIcons.Help, "How the pitch graph works")
+            }
+        }
+        if (pitchHelp) PitchHelp { pitchHelp = false }
+        Group {
+            Text(
+                "How your voice rose and fell. Rises and falls tell the listener which words matter; " +
+                    "shaded stretches stayed flat for a while, which can sound bored or unsure.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            PitchGraph(s.pitch, s.monotone, s.clip.takeIf { clipExists })
+        }
+
+        if (clipExists) {
+            OutlinedButton(
+                onClick = {
+                    busy = true
+                    note = "Recalculating pitch, then scoring again with Gemini… up to a minute."
+                    scope.launch {
+                        val before = s
+                        note = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val (samples, rate) = ClipDecoder.decode(java.io.File(s.clip))
+                                val pitch = Pitch.contour(samples, rate)
+                                SessionRepository(context).updatePitch(day, pitch, Pitch.monotone(pitch))
+                                val err = ScoringSync.rescore(context, day)
+                                val after = SessionRepository(context).get(day)
+                                when {
+                                    err != null -> "Pitch updated. Scoring failed:\n$err"
+                                    after == null -> null
+                                    else -> "Before → now\n" +
+                                        "Overall ${before.base} → ${after.base}\n" +
+                                        "Usage ${before.usage} → ${after.usage}\n" +
+                                        "Keywords ${before.keywords} → ${after.keywords}\n" +
+                                        "Fluency ${before.fluency} → ${after.fluency}\n" +
+                                        "Confidence ${before.confidence} → ${after.confidence}\n" +
+                                        "Points ${before.total} → ${after.total}"
+                                }
+                            }.getOrElse { "Failed: ${it.message}" }
+                        }
+                        busy = false
+                        reload++
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
+            ) {
+                Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
+                Text("Redo analysis", Modifier.padding(start = 8.dp))
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            note?.takeIf { s.scored }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+        }
 
         if (s.scored && clipExists) {
             ConfirmButton(
@@ -166,14 +227,16 @@ private fun ScoreHero(s: Session) {
     val mult = Points.streakMultiplier(s.streak ?: 1)
     val reviewBonus = total - Math.round((s.base ?: 0) * s.tier * mult).toInt()
 
-    Group(color = c.primaryContainer, padding = 24.dp, spacing = 6.dp) {
-        Text("Points tonight", style = MaterialTheme.typography.titleMedium, color = c.onPrimaryContainer)
-        BasicText(
-            shown.value.toInt().toString(),
-            style = MaterialTheme.typography.displayLarge.copy(color = c.onPrimaryContainer),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 40.sp, maxFontSize = 88.sp),
-        )
+    Group(color = c.primaryContainer, padding = 20.dp, spacing = 4.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Points tonight", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = c.onPrimaryContainer)
+            BasicText(
+                shown.value.toInt().toString(),
+                style = MaterialTheme.typography.displayMedium.copy(color = c.onPrimaryContainer),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 32.sp, maxFontSize = 52.sp),
+            )
+        }
         Text(
             "${s.base} / 100  ×  tier ${s.tier}  ×  ${"%.1f".format(mult)} streak (day ${s.streak})" +
                 if (reviewBonus > 0) "  +  $reviewBonus review bonus" else "",
@@ -181,34 +244,46 @@ private fun ScoreHero(s: Session) {
             color = c.onPrimaryContainer,
         )
     }
-    Group(spacing = 16.dp) {
-        Part("Overall (before multipliers)", s.base, 100)
-        Part("Usage + grammar", s.usage, Scoring.USAGE_MAX)
-        Part("Keywords", s.keywords, 30)
-        Part("Fluency", s.fluency, Scoring.FLUENCY_MAX)
-        Part("Confidence", s.confidence, Scoring.CONFIDENCE_MAX)
-        BandLegend()
+    // The overall score sums the four parts below, so it gets its own box.
+    Group(color = c.secondaryContainer, padding = 16.dp) {
+        Part("Overall", s.base, Scales.OVERALL)
+    }
+    Group(padding = 16.dp, spacing = 14.dp) {
+        Part("Usage + grammar", s.usage, Scales.USAGE)
+        Part("Keywords", s.keywords, Scales.KEYWORDS)
+        Part("Fluency", s.fluency, Scales.FLUENCY)
+        Part("Confidence", s.confidence, Scales.CONFIDENCE)
     }
 }
 
 @Composable
-private fun Part(label: String, value: Int?, max: Int) {
+private fun Part(label: String, value: Int?, scale: PartScale) {
     val v = value ?: 0
-    val band = ScoreBand.of(v, max)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val band = scale.of(v)
+    val c = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Pill(band.label, band.color().copy(alpha = 0.22f), MaterialTheme.colorScheme.onSurface)
-            Text("  $v", style = MaterialTheme.typography.headlineSmall)
-            Text(" / $max", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.CircleShape, color = band.color().copy(alpha = 0.22f), contentColor = c.onSurface) {
+                Text(band.label, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+            }
+            Text("  $v", style = MaterialTheme.typography.titleLarge)
+            Text(" / ${scale.max}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
-        BandBar(v.toFloat() / max)
+        BandBar(v.toFloat() / scale.max, scale.cuts.map { it.toFloat() / scale.max } + 1f)
+        val next = ScoreBand.entries.getOrNull(band.ordinal + 1)
+        Text(
+            "${band.label} ${scale.range(band)}: ${scale.meanings[band.ordinal]}." +
+                (next?.let { " ${it.label} from ${scale.cuts[band.ordinal]}." } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = c.onSurfaceVariant,
+        )
     }
 }
 
-/** Five coloured band segments with a marker at [fraction] of the maximum. */
+/** Five coloured band segments ending at [ends] (fractions of the maximum), with a marker at [fraction]. */
 @Composable
-fun BandBar(fraction: Float) {
+fun BandBar(fraction: Float, ends: List<Float>) {
     val colors = ScoreBand.entries.map { it.color() }
     val marker = MaterialTheme.colorScheme.onSurface
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
@@ -216,13 +291,14 @@ fun BandBar(fraction: Float) {
         val h = 8.dp.toPx()
         val top = (size.height - h) / 2
         var start = 0f
-        ScoreBand.entries.forEachIndexed { i, b ->
-            val end = b.upTo * size.width
-            val active = fraction >= b.from
+        ends.forEachIndexed { i, e ->
+            val end = e * size.width
+            if (end - start < 1f) return@forEachIndexed // empty band, e.g. Elite when it is only the max score
+            val active = i == 0 || fraction >= ends[i - 1]
             drawRoundRect(
                 if (active) colors[i] else track,
                 androidx.compose.ui.geometry.Offset(start + 1.dp.toPx(), top),
-                androidx.compose.ui.geometry.Size(end - start - 2.dp.toPx(), h),
+                androidx.compose.ui.geometry.Size((end - start - 2.dp.toPx()).coerceAtLeast(h), h),
                 androidx.compose.ui.geometry.CornerRadius(h / 2),
             )
             start = end
@@ -232,34 +308,18 @@ fun BandBar(fraction: Float) {
     }
 }
 
-/** Legend for the bands, as share of each part's maximum. */
-@Composable
-private fun BandLegend() {
-    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-    androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        ScoreBand.entries.forEach { b ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.layout.Box(
-                    Modifier.size(10.dp).background(b.color(), androidx.compose.foundation.shape.CircleShape),
-                )
-                Text(
-                    " ${b.label} ${(b.from * 100).toInt()}–${(b.upTo * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
 @Composable
 private fun Feedback(s: Session) {
     val c = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     val all = buildString {
-        Scoring.FEEDBACK_KEYS.forEach { k -> s.feedback[k]?.let { appendLine(k.replaceFirstChar(Char::uppercase)); appendLine(it); appendLine() } }
+        Scoring.FEEDBACK_KEYS.forEach { k ->
+            s.feedback[k]?.let {
+                appendLine(k.replaceFirstChar(Char::uppercase))
+                feedbackParts(it).forEach { (h, b) -> appendLine(if (h == null) b else "$h: $b") }
+                appendLine()
+            }
+        }
         s.alarmFeedback?.let { appendLine("This morning's alarm sentence"); appendLine(it); appendLine() }
         appendLine("Transcript"); append(s.transcript.orEmpty())
     }
@@ -273,13 +333,11 @@ private fun Feedback(s: Session) {
     // Long-press any text to select and copy part of it.
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Group(spacing = 16.dp) {
+            var openTopic by androidx.compose.runtime.saveable.rememberSaveable(s.day) { mutableStateOf<String?>(null) }
+            Group(spacing = 0.dp, padding = 8.dp) {
                 Scoring.FEEDBACK_KEYS.forEach { k ->
                     s.feedback[k]?.let {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(k.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleSmall, color = c.primary)
-                            Text(it, style = MaterialTheme.typography.bodyMedium)
-                        }
+                        FeedbackTopic(k.replaceFirstChar(Char::uppercase), it, open = openTopic == k) { openTopic = if (openTopic == k) null else k }
                     }
                 }
             }
@@ -292,6 +350,45 @@ private fun Feedback(s: Session) {
         }
     }
 }
+
+/** One feedback topic: a tappable title row that unfolds its parts. Only one topic is open at a time. */
+@Composable
+private fun FeedbackTopic(title: String, text: String, open: Boolean, onToggle: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Icon(
+                if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                if (open) "Hide $title" else "Show $title",
+                tint = c.onSurfaceVariant,
+            )
+        }
+        if (open) {
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                feedbackParts(text).forEach { (head, body) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        head?.let { h -> Text(h, style = MaterialTheme.typography.labelLarge, color = c.primary) }
+                        Text(body, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Splits Gemini's "(1) What was observed: … (2) Why it matters: … (3) How to improve: …" into
+ * (heading, text) parts. Text without numbered parts comes back as one part with no heading.
+ */
+fun feedbackParts(text: String): List<Pair<String?, String>> =
+    text.split(Regex("""\s*\(\d\)\s*""")).map { it.trim() }.filter { it.isNotEmpty() }.map { part ->
+        val colon = part.indexOf(':')
+        if (colon in 1..40) part.substring(0, colon).trim() to part.substring(colon + 1).trim() else null to part
+    }
 
 /** An outlined error-coloured button that asks before doing [onConfirm]. */
 @Composable

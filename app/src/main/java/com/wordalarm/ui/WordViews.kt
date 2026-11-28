@@ -65,6 +65,11 @@ fun WordDetails(w: Word) {
         if (w.etymology.isNotBlank()) Labeled("Origin") {
             Text(w.etymology, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
+        val openGlossary = LocalOpenGlossary.current
+        androidx.compose.material3.TextButton(onClick = { openGlossary(null) }) {
+            androidx.compose.material3.Icon(AppIcons.Help, null, Modifier.size(18.dp))
+            Text("Grammar cheat sheet", Modifier.padding(start = 8.dp))
+        }
     }
 }
 

@@ -31,6 +31,16 @@ class ScoringTest {
         assertEquals("note on accent", r.feedback["accent"])
     }
 
+    @Test fun structuredFeedbackBecomesNumberedParts() {
+        val parts = JSONObject().put("observed", "Said 'a entirely'.").put("why", "It distracts.").put("improve", "Drill a/an.")
+        val r = Scoring.parse(wrap(valid().put("feedback", valid().getJSONObject("feedback").put("usage", parts))))!!
+        assertEquals(
+            "(1) What was observed: Said 'a entirely'. (2) Why it matters: It distracts. (3) How to improve: Drill a/an.",
+            r.feedback["usage"],
+        )
+        assertEquals("note on phrasings", r.feedback["phrasings"])
+    }
+
     @Test fun alarmFeedbackIsOptional() {
         assertNull(Scoring.parse(wrap(valid()))!!.alarmFeedback)
     }

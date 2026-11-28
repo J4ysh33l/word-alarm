@@ -25,6 +25,14 @@ class PitchTest {
         voiced.forEach { assertEquals(180.0, it.toDouble(), 6.0) }
     }
 
+    @Test fun findsQuietSpeech() {
+        // About -52 dBFS RMS: what this phone's ungained mic gives for normal speech.
+        val quiet = tone(2.0) { 160.0 }.map { it * 0.01f }.toFloatArray()
+        val voiced = Pitch.contour(quiet, rate).filter { it > 0 }
+        assertTrue(voiced.size > 15)
+        voiced.forEach { assertEquals(160.0, it.toDouble(), 6.0) }
+    }
+
     @Test fun silenceIsUnvoiced() {
         assertTrue(Pitch.contour(FloatArray(rate * 2), rate).all { it == 0f })
     }

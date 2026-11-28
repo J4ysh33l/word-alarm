@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilledTonalButton
@@ -38,22 +37,39 @@ import com.wordalarm.SyncJob
 import com.wordalarm.data.Prefs
 import com.wordalarm.gemini.GeminiClient
 import com.wordalarm.gemini.GeminiModels
-import com.wordalarm.gemini.GeminiOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.wordalarm.gemini.GeminiOutcome
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenSetup: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenSetup: () -> Unit, onOpenTokens: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     var message by remember { mutableStateOf<String?>(null) }
 
     ScreenScaffold(title = "Settings", onBack = onBack) {
-        GeminiKeySection(prefs)
-
         ScheduleEditor(prefs)
+
+        SectionTitle("Appearance")
+        val theme by prefs.theme.collectAsState(initial = "system")
+        val scope = rememberCoroutineScope()
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+            modes.forEachIndexed { i, (mode, label) ->
+                SegmentedButton(
+                    selected = theme == mode,
+                    onClick = { scope.launch { prefs.setTheme(mode) } },
+                    shape = SegmentedButtonDefaults.itemShape(i, modes.size),
+                ) { Text(label) }
+            }
+        }
 
         SectionTitle("Setup")
         LinkRow(
@@ -61,15 +77,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSetup: () -> Unit) {
             title = "Setup & permissions",
             detail = "Microphone, lock-screen alarm, battery, offline speech",
             onClick = onOpenSetup,
-        )
-
-        SectionTitle("Learn")
-        val openGlossary = LocalOpenGlossary.current
-        LinkRow(
-            icon = Icons.Filled.Info,
-            title = "Grammar cheat sheet",
-            detail = "Inflections, derivations, tense, stress and more, in one line each",
-            onClick = { openGlossary(null) },
         )
 
         SectionTitle("Testing")
@@ -85,6 +92,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSetup: () -> Unit) {
             Text("Ring a test alarm in 30 seconds", Modifier.padding(start = 8.dp))
         }
         message?.let { Text(it, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+        GeminiKeySection(prefs)
+        LinkRow(
+            icon = AppIcons.Chart,
+            title = "Token usage",
+            detail = "Time and tokens per call, last 7 or 30 days, export",
+            onClick = onOpenTokens,
+        )
     }
 }
 
@@ -96,8 +111,9 @@ private fun GeminiKeySection(prefs: Prefs) {
     var input by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val masked by produceState<String?>(null, hasKey) { value = if (hasKey) prefs.geminiKey()?.let(::mask) else null }
 
-    SectionTitle("Gemini")
+    SectionTitle("Model API")
     Group {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(
@@ -114,7 +130,10 @@ private fun GeminiKeySection(prefs: Prefs) {
     OutlinedTextField(
         value = input,
         onValueChange = { input = it },
-        label = { Text(if (hasKey) "Replace API key" else "Gemini API key") },
+        // With a key saved, the masked key is the placeholder (a label would hide it until focus).
+        label = if (masked == null) ({ Text("API key") }) else null,
+        placeholder = { Text(masked ?: "", fontFamily = FontFamily.Monospace) },
+        supportingText = if (masked != null) ({ Text("Type a new key to replace it") }) else null,
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
@@ -142,9 +161,9 @@ private fun GeminiKeySection(prefs: Prefs) {
     FilledTonalButton(
         onClick = {
             busy = true
-            status = "Testing the key… a thinking model can take up to a minute."
+            status = "Sending “hi” to Gemini…"
             scope.launch {
-                status = withContext(Dispatchers.IO) { runCatching { testKey(prefs) }.getOrElse { "Failed: ${it.message}" } }
+                status = withContext(Dispatchers.IO) { runCatching { testKey(context, prefs) }.getOrElse { "Failed: ${it.message}" } }
                 busy = false
             }
         },
@@ -177,12 +196,18 @@ private fun GeminiKeySection(prefs: Prefs) {
     }
 }
 
-/** One tiny text call through the scoring model list. */
-private suspend fun testKey(prefs: Prefs): String {
+/** Sends "hi" to the fast lite models in order; the first HTTP 200 means the key works. */
+private suspend fun testKey(context: android.content.Context, prefs: Prefs): String {
     val key = prefs.geminiKey() ?: return "Couldn't read the saved key. Save it again."
-    val request = JSONObject().put("contents", GeminiClient.userContent("Reply with the single word OK."))
-    return when (val r = GeminiClient(key).generate(GeminiModels.SCORING, request, GeminiClient::firstText)) {
-        is GeminiOutcome.Ok -> "Works. ${r.model} answered."
+    val request = JSONObject()
+        .put("contents", GeminiClient.userContent("hi"))
+        .put("generationConfig", JSONObject().put("maxOutputTokens", 8))
+    return when (val r = com.wordalarm.data.ApiLog.client(context, key, "key test").generate(GeminiModels.PING, request) { it }) {
+        is GeminiOutcome.Ok -> "Works. ${r.model} answered (HTTP 200)."
         is GeminiOutcome.Failed -> "Failed:\n" + r.errors.joinToString("\n")
     }
 }
+
+/** First 6 and last 4 characters, the rest hidden. */
+fun mask(key: String): String =
+    if (key.length <= 12) "•".repeat(key.length) else key.take(6) + "•".repeat(key.length - 10) + key.takeLast(4)

@@ -11,13 +11,14 @@ class PitchDisplayTest {
         val c = FloatArray(200) { if (it % 7 == 0) 0f else 140f + (it % 20) }
         c[100] = 390f
         val d = Pitch.display(c)!!
-        assertTrue(d.highHz < 200f)
+        assertTrue(d.spanHighHz < 200f)
         assertTrue(d.contour[100] < 200f) // median filter replaced the spike with a neighbour value
     }
 
-    @Test fun flatVoiceGetsAtLeastHalfAnOctave() {
+    @Test fun flatVoiceIsDrawnOnAnOctaveButMeasuredAsFlat() {
         val d = Pitch.display(FloatArray(50) { 150f })!!
-        assertTrue(d.highHz / d.lowHz >= 1.4f)
+        assertTrue(d.highHz / d.lowHz >= 1.99f)
+        assertEquals(0.0, d.semitones, 0.01)
     }
 
     @Test fun tooLittleVoiceIsNull() {

@@ -51,7 +51,7 @@ object Profile {
         val words = Regex("[A-Za-z']+").findAll(transcript).count()
         val fillers = fillerCount(transcript)
         val d = Pitch.display(pitch)
-        val range = if (d == null) 0.0 else 12 * ln(d.highHz.toDouble() / d.lowHz) / ln(2.0)
+        val range = d?.semitones ?: 0.0
         return ClipMetrics(
             day = day,
             seconds = seconds,

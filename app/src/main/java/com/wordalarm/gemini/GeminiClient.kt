@@ -13,8 +13,9 @@ object GeminiModels {
         "gemini-3.6-flash",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
-        "gemini-2.5-flash-lite",
     )
+    /** Fast models for the Settings key check, tried in order. */
+    val PING get() = SCORING.filter { "lite" in it }
     val TTS = listOf(
         "gemini-3.8-flash-tts",
         "gemini-3.8-flash-lite-tts",
@@ -38,30 +39,41 @@ sealed interface GeminiOutcome<out T> {
 class GeminiClient(
     private val apiKey: String,
     private val post: (model: String, body: String, apiKey: String) -> HttpResult = ::httpPost,
+    /** Told about every HTTP attempt: model, duration, HTTP code (0 = no response), body, error or null. */
+    private val onCall: (model: String, ms: Long, code: Int, body: String, error: String?) -> Unit = { _, _, _, _, _ -> },
 ) {
     fun <T> generate(models: List<String>, request: JSONObject, parse: (JSONObject) -> T?): GeminiOutcome<T> {
         val errors = mutableListOf<String>()
         val body = request.toString()
         for (model in models) {
+            val started = System.nanoTime()
+            fun ms() = (System.nanoTime() - started) / 1_000_000
             val res = try {
                 post(model, body, apiKey)
             } catch (e: IOException) {
+                onCall(model, ms(), 0, "", "network: ${e.message}")
                 // No network: every other model would fail the same way.
                 errors += "$model: network (${e.message})"
                 return GeminiOutcome.Failed(errors, retryLater = true)
             }
+            val took = ms()
             when {
                 res.code == 200 -> {
                     val value = runCatching { parse(JSONObject(res.body)) }.getOrNull()
+                    onCall(model, took, 200, res.body, if (value == null) "response failed validation" else null)
                     if (value != null) return GeminiOutcome.Ok(model, value)
                     errors += "$model: response failed validation"
                 }
                 // Bad or missing key: the other models would refuse it too.
                 res.code == 401 || res.code == 403 || isBadKey(res.body) -> {
+                    onCall(model, took, res.code, res.body, "API key rejected")
                     errors += "$model: API key rejected (HTTP ${res.code})"
                     return GeminiOutcome.Failed(errors, retryLater = false)
                 }
-                else -> errors += "$model: HTTP ${res.code} ${errorMessage(res.body)}"
+                else -> {
+                    onCall(model, took, res.code, res.body, errorMessage(res.body).ifEmpty { "HTTP ${res.code}" })
+                    errors += "$model: HTTP ${res.code} ${errorMessage(res.body)}"
+                }
             }
         }
         return GeminiOutcome.Failed(errors, retryLater = true)

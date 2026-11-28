@@ -50,7 +50,14 @@ class SessionRepository(context: Context) {
         val word = words.wordForDay(day)
         val due = db.rawQuery("SELECT word, due FROM reviews", null)
             .use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to LocalDate.parse(c.getString(1))) } }
-        return EveningPlan(day, word, Review.pick(due, day, word.word).mapNotNull { words.load(it) })
+        return EveningPlan(day, word, Review.pick(due, day, word.word, Review.defaultCount(word.tier)).mapNotNull { words.load(it) })
+    }
+
+    /** Another past word to add to [plan] for revision, or null if every past word is already in it. */
+    fun extraReview(plan: EveningPlan): Word? {
+        val all = db.rawQuery("SELECT word, due FROM reviews", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to LocalDate.parse(c.getString(1))) } }
+        return Review.extra(all, (listOf(plan.word) + plan.reviews).map { it.word }.toSet())?.let { words.load(it) }
     }
 
     fun get(day: LocalDate): Session? =
@@ -97,6 +104,18 @@ class SessionRepository(context: Context) {
         }
     }
 
+    /** Replaces a session's pitch data, e.g. after the pitch tracker improved. */
+    fun updatePitch(day: LocalDate, pitch: FloatArray, monotone: List<Pair<Int, Int>>) {
+        db.update(
+            "sessions",
+            ContentValues().apply {
+                put("pitch", JSONArray().apply { pitch.forEach { put(it.toDouble()) } }.toString())
+                put("monotone", JSONArray(monotone.map { JSONArray(listOf(it.first, it.second)) }).toString())
+            },
+            "day = ?", arrayOf(day.toString()),
+        )
+    }
+
     fun setError(day: LocalDate, error: String?) {
         db.update("sessions", ContentValues().apply { put("error", error) }, "day = ?", arrayOf(day.toString()))
     }
@@ -104,7 +123,7 @@ class SessionRepository(context: Context) {
     /** Stores Gemini's result plus the locally computed parts, and moves review words on. */
     fun applyScore(
         day: LocalDate, model: String, r: ScoringResult, keywords: Int, base: Int, streak: Int, total: Int,
-        reviewUse: Map<String, Boolean>,
+        reviewUse: Map<String, Boolean>, moveReviews: Boolean = true,
     ) {
         db.beginTransaction()
         try {
@@ -120,7 +139,8 @@ class SessionRepository(context: Context) {
                 },
                 "day = ?", arrayOf(day.toString()),
             )
-            for ((word, used) in reviewUse) {
+            // A rescore must not move review words on a second time.
+            for ((word, used) in if (moveReviews) reviewUse else emptyMap()) {
                 val interval = db.rawQuery("SELECT interval FROM reviews WHERE word = ?", arrayOf(word))
                     .use { if (it.moveToFirst()) it.getInt(0) else 1 }
                 val next = Review.next(interval, used)

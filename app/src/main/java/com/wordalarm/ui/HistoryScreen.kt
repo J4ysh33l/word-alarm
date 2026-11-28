@@ -4,6 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -125,8 +128,12 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (LocalDate) -> Unit) {
         }
 
         SectionTitle("Badges")
-        Group(spacing = 0.dp, padding = 8.dp) {
-            h.badges.forEach { b -> BadgeRow(b) }
+        // Two per row; the page already scrolls, so no lazy grid.
+        h.badges.chunked(2).forEach { pair ->
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { b -> BadgeTile(b, Modifier.weight(1f).fillMaxHeight()) }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
 
         SectionTitle("Sessions")
@@ -166,17 +173,18 @@ private fun Stat(value: String, label: String, container: androidx.compose.ui.gr
 }
 
 @Composable
-private fun BadgeRow(b: Badge) {
+private fun BadgeTile(b: Badge, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = if (b.earned) c.tertiaryContainer else c.surfaceContainerHighest,
-            contentColor = if (b.earned) c.onTertiaryContainer else c.outline,
-        ) { Icon(if (b.earned) Icons.Filled.Star else Icons.Filled.Lock, null, Modifier.padding(10.dp).size(24.dp)) }
-        Column(Modifier.weight(1f)) {
-            Text(b.title, style = MaterialTheme.typography.titleMedium, color = if (b.earned) c.onSurface else c.onSurfaceVariant)
-            Text(b.detail, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = if (b.earned) c.tertiaryContainer else c.surfaceContainerLow) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(
+                if (b.earned) Icons.Filled.Star else Icons.Filled.Lock,
+                if (b.earned) "Earned" else "Locked",
+                Modifier.size(28.dp),
+                tint = if (b.earned) c.onTertiaryContainer else c.outline,
+            )
+            Text(b.title, style = MaterialTheme.typography.titleMedium, color = if (b.earned) c.onTertiaryContainer else c.onSurfaceVariant)
+            Text(b.detail, style = MaterialTheme.typography.bodySmall, color = if (b.earned) c.onTertiaryContainer else c.onSurfaceVariant)
         }
     }
 }

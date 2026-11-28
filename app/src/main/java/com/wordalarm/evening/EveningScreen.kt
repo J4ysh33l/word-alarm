@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
@@ -77,9 +79,23 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                     return@ScreenScaffold
                 }
 
-                if (plan.reviews.isNotEmpty()) {
-                    SectionTitle("Also use")
+                val canAdd = !state.recording && !state.noMoreReviews && plan.reviews.size < com.wordalarm.data.Review.MAX_REVIEWS
+                if (plan.reviews.isNotEmpty() || canAdd) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle("Also use", Modifier.weight(1f))
+                        if (canAdd) androidx.compose.material3.TextButton(onClick = vm::addReview, Modifier.padding(top = 16.dp)) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Add, null, Modifier.size(18.dp))
+                            Text("Revision word", Modifier.padding(start = 6.dp))
+                        }
+                    }
                     Group(spacing = 16.dp) {
+                        if (plan.reviews.isEmpty()) {
+                            Text(
+                                "No review words tonight for a tier ${plan.word.tier} word. Add a past word with + for 5 × its tier points if you use it.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.onSurfaceVariant,
+                            )
+                        }
                         plan.reviews.forEach { r ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {

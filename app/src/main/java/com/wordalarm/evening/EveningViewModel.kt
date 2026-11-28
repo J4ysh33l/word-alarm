@@ -34,6 +34,8 @@ data class EveningUiState(
     /** Length of the clip being saved, for the time estimate. */
     val savedSeconds: Float = 0f,
     val message: String? = null,
+    /** True once the + button found no more past words to add. */
+    val noMoreReviews: Boolean = false,
     /** Set once the clip is saved: open its result screen. */
     val savedDay: LocalDate? = null,
 ) {
@@ -56,6 +58,19 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { (repo.get(day) != null) to repo.plan(day) }
                 .onSuccess { (done, plan) -> _state.update { it.copy(plan = plan, alreadyDone = done) } }
                 .onFailure { e -> _state.update { it.copy(loadError = e.message ?: e.toString()) } }
+        }
+    }
+
+    /** Adds one more past word for revision (before recording). Its points count like any review word. */
+    fun addReview() {
+        val plan = _state.value.plan ?: return
+        if (_state.value.recording || _state.value.saving || plan.reviews.size >= com.wordalarm.data.Review.MAX_REVIEWS) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val w = runCatching { repo.extraReview(plan) }.getOrNull()
+            _state.update { s ->
+                if (w == null) s.copy(noMoreReviews = true)
+                else s.copy(plan = s.plan?.let { it.copy(reviews = it.reviews + w) })
+            }
         }
     }
 

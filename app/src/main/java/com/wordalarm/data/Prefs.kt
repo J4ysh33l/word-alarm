@@ -31,6 +31,13 @@ class Prefs(context: Context) {
         store.edit { it[SCHEDULE] = s.pruned(LocalDate.now()).toJson() }
     }
 
+    /** "system", "light" or "dark". */
+    val theme: Flow<String> = store.data.map { it[THEME] ?: "system" }
+
+    suspend fun setTheme(mode: String) {
+        store.edit { it[THEME] = mode }
+    }
+
     /** True when a Gemini API key is saved (doesn't decrypt it). */
     val hasGeminiKey: Flow<Boolean> = store.data.map { it[GEMINI_KEY_SEALED] != null }
 
@@ -68,5 +75,6 @@ class Prefs(context: Context) {
         val ATTEMPTS_DAY = stringPreferencesKey("alarm_attempts_day")
         val ATTEMPTS = intPreferencesKey("alarm_attempts")
         val SAVED_VOLUME = intPreferencesKey("saved_alarm_volume")
+        val THEME = stringPreferencesKey("theme")
     }
 }

@@ -20,14 +20,22 @@ class GeminiClientTest {
     private fun client(vararg replies: Any): Pair<GeminiClient, MutableList<String>> {
         val called = mutableListOf<String>()
         val queue = ArrayDeque(replies.toList())
-        return GeminiClient("k") { model, _, _ ->
+        return GeminiClient("k", post = { model, _, _ ->
             called += model
             when (val r = queue.removeFirst()) {
                 is HttpResult -> r
                 is IOException -> throw r
                 else -> error("bad fake")
             }
-        } to called
+        }) to called
+    }
+
+    @Test fun logsEveryAttemptWithItsError() {
+        val log = mutableListOf<Pair<String, String?>>()
+        val replies = ArrayDeque(listOf(HttpResult(429, "{}"), HttpResult(200, textResponse("hi"))))
+        val c = GeminiClient("k", post = { _, _, _ -> replies.removeFirst() }, onCall = { m, ms, _, _, e -> assertTrue(ms >= 0); log += m to e })
+        c.generate(models, request, GeminiClient::firstText)
+        assertEquals(listOf("a" to "HTTP 429", "b" to null), log)
     }
 
     @Test fun firstGoodModelWins() {

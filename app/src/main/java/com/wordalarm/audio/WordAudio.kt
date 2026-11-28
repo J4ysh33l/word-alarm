@@ -44,7 +44,7 @@ object WordAudio {
         val key = Prefs(context).geminiKey() ?: return SyncResult.NoKey
 
         val request = WordAudioTts.request(missing.map { it.word to it.example })
-        return when (val r = GeminiClient(key).generate(GeminiModels.TTS, request) { WordAudioTts.parse(it, missing.size) }) {
+        return when (val r = com.wordalarm.data.ApiLog.client(context, key, "word audio").generate(GeminiModels.TTS, request) { WordAudioTts.parse(it, missing.size) }) {
             is GeminiOutcome.Ok -> {
                 missing.zip(r.value.clips).forEach { (w, clip) -> save(context, w.word, clip, r.value.rate) }
                 SyncResult.Made(r.model, missing.map { it.word })

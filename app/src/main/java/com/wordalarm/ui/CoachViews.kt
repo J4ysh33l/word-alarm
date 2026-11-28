@@ -29,6 +29,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.wordalarm.data.Profile
+import com.wordalarm.data.ProfileSummary
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import com.wordalarm.data.Session
 import com.wordalarm.data.SessionDay
 import com.wordalarm.evening.CoachReports
@@ -38,42 +47,106 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** This week's measured speaking habits next to last week's, with what good looks like. */
+/** This week's measured speaking habits next to last week's, each placed on a coach's tier scale. */
 @Composable
 fun SpeakerProfileSection(sessions: List<Session>) {
     val today = SessionDay.of(LocalDateTime.now())
     val scored = sessions.filter { it.scored }
     val now = Profile.summary(scored.filter { it.day.isAfter(today.minusDays(7)) }.mapNotNull(Profile::of))
     val before = Profile.summary(scored.filter { it.day.isAfter(today.minusDays(14)) && !it.day.isAfter(today.minusDays(7)) }.mapNotNull(Profile::of))
-    SectionTitle("Speaker profile · last 7 days")
+    var help by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionTitle("Speaker profile · last 7 days", Modifier.weight(1f))
+        IconButton(onClick = { help = true }, Modifier.padding(top = 16.dp)) { Icon(AppIcons.Help, "What these mean") }
+    }
+    if (help) ProfileHelp(now) { help = false }
     if (now == null) {
         Group { Text("Appears once a clip from the last 7 days is scored.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         return
     }
     Group(spacing = 14.dp) {
-        Metric("Pace", "%.0f wpm".format(now.wpm), before?.let { "%.0f".format(it.wpm) }, "Conversational: 130–170")
-        Metric("Fillers", "%.1f / min".format(now.fillersPerMin), before?.let { "%.1f".format(it.fillersPerMin) }, "Good: under 2 a minute")
-        Metric("Pitch range", "%.1f semitones".format(now.pitchRangeSemitones), before?.let { "%.1f".format(it.pitchRangeSemitones) }, "Flat under 4, lively 6–12")
-        Metric("Speaking time", "%.0f%% voiced".format(now.voicedShare * 100), before?.let { "%.0f%%".format(it.voicedShare * 100) }, "Natural pausing: 50–65%")
-        now.fluency?.let { Metric("Fluency", "%.1f / 20".format(it), before?.fluency?.let { b -> "%.1f".format(b) }, null) }
-        now.confidence?.let { Metric("Confidence", "%.1f / 10".format(it), before?.confidence?.let { b -> "%.1f".format(b) }, null) }
-        Text("${now.sessions} scored clip(s). Measured on your phone from the transcript and pitch.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Metric("Pace", "%.0f wpm".format(now.wpm), before?.let { "%.0f".format(it.wpm) }, Scales.PACE.of(now.wpm))
+        Metric("Fillers", "%.1f / min".format(now.fillersPerMin), before?.let { "%.1f".format(it.fillersPerMin) }, Scales.FILLERS.of(now.fillersPerMin))
+        Metric("Pitch range", "%.1f st".format(now.pitchRangeSemitones), before?.let { "%.1f".format(it.pitchRangeSemitones) }, Scales.PITCH.of(now.pitchRangeSemitones))
+        Metric("Speaking time", "%.0f%%".format(now.voicedShare * 100), before?.let { "%.0f%%".format(it.voicedShare * 100) }, Scales.VOICED.of(now.voicedShare))
+        now.fluency?.let { Metric("Fluency", "%.1f / 20".format(it), before?.fluency?.let { b -> "%.1f".format(b) }, Scales.FLUENCY.of(Math.round(it).toInt())) }
+        now.confidence?.let { Metric("Confidence", "%.1f / 10".format(it), before?.confidence?.let { b -> "%.1f".format(b) }, Scales.CONFIDENCE.of(Math.round(it).toInt())) }
+        Text(
+            "${now.sessions} scored clip(s). Updated after every scored clip, averaging the last 7 days. Tap ? for what each means.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
-private fun Metric(label: String, value: String, previous: String?, guide: String?) {
+private fun Metric(label: String, value: String, previous: String?, band: ScoreBand) {
     val c = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, style = MaterialTheme.typography.titleMedium)
-            guide?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
+            Surface(shape = CircleShape, color = band.color().copy(alpha = 0.22f), contentColor = c.onSurface) {
+                Text(band.label, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+            }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(value, style = MaterialTheme.typography.titleLarge)
             previous?.let { Text("last week $it", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
         }
     }
+}
+
+/** What each attribute means, its tier table, and the tier this week's value falls in (highlighted). */
+@Composable
+private fun ProfileHelp(now: ProfileSummary?, onDismiss: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    @Composable
+    fun Table(name: String, means: String, rows: List<String>, current: ScoreBand?, value: String?) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(name + (value?.let { " · you: $it" } ?: ""), style = MaterialTheme.typography.titleSmall, color = c.primary)
+            Text(means, style = MaterialTheme.typography.bodyMedium)
+            ScoreBand.entries.reversed().forEach { b ->
+                val mine = b == current
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(10.dp).background(b.color(), CircleShape))
+                    Text(
+                        "${b.label}: ${rows[b.ordinal]}" + if (mine) "  ← you" else "",
+                        style = if (mine) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodySmall,
+                        color = if (mine) c.onSurface else c.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+    fun part(scale: PartScale) = ScoreBand.entries.map { "${scale.range(it)} · ${scale.meanings[it.ordinal]}" }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        title = { Text("Your speaker profile") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text(
+                    "Measured on your phone from each scored clip and averaged over the last 7 days. " +
+                        "It updates after every scored clip; \"last week\" is the 7 days before that.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                listOf(
+                    Scales.PACE to now?.wpm?.let { it to "%.0f wpm".format(it) },
+                    Scales.FILLERS to now?.fillersPerMin?.let { it to "%.1f / min".format(it) },
+                    Scales.PITCH to now?.pitchRangeSemitones?.let { it to "%.1f st".format(it) },
+                    Scales.VOICED to now?.voicedShare?.let { it to "%.0f%%".format(it * 100) },
+                ).forEach { (h, v) -> Table(h.name, h.means, h.rows, v?.let { h.of(it.first) }, v?.second) }
+                Table(
+                    "Fluency", "Gemini's score out of 20 for pace, pauses, fillers, keyword pronunciation and intonation.",
+                    part(Scales.FLUENCY), now?.fluency?.let { Scales.FLUENCY.of(Math.round(it).toInt()) }, now?.fluency?.let { "%.1f".format(it) },
+                )
+                Table(
+                    "Confidence", "Gemini's score out of 10 for volume, steadiness and hesitation.",
+                    part(Scales.CONFIDENCE), now?.confidence?.let { Scales.CONFIDENCE.of(Math.round(it).toInt()) }, now?.confidence?.let { "%.1f".format(it) },
+                )
+            }
+        },
+    )
 }
 
 /** The latest weekly coach report from Gemini, with a button to make a fresh one. */

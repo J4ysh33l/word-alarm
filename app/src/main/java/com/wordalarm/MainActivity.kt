@@ -26,9 +26,10 @@ import com.wordalarm.ui.HomeScreen
 import com.wordalarm.ui.OnboardingScreen
 import com.wordalarm.ui.ResultScreen
 import com.wordalarm.ui.SettingsScreen
+import com.wordalarm.ui.TokensScreen
 import java.time.LocalDate
 
-enum class Screen { HOME, ONBOARDING, SETTINGS, EVENING, RESULT, HISTORY, GLOSSARY }
+enum class Screen { HOME, ONBOARDING, SETTINGS, EVENING, RESULT, HISTORY, GLOSSARY, TOKENS }
 
 class MainActivity : ComponentActivity() {
     // Set by the evening reminder notification.
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
                         screen = when (screen) {
                             Screen.RESULT -> resultBack
                             Screen.GLOSSARY -> glossaryBack
+                            Screen.TOKENS -> Screen.SETTINGS
                             else -> Screen.HOME
                         }
                     }
@@ -64,10 +66,11 @@ class MainActivity : ComponentActivity() {
                         when (screen) {
                             Screen.HOME -> HomeScreen(onNavigate = { screen = it }, onOpenResult = { openResult(it, Screen.HOME) })
                             Screen.ONBOARDING -> OnboardingScreen(onBack = home, onOpenSettings = { screen = Screen.SETTINGS })
-                            Screen.SETTINGS -> SettingsScreen(onBack = home, onOpenSetup = { screen = Screen.ONBOARDING })
+                            Screen.SETTINGS -> SettingsScreen(onBack = home, onOpenSetup = { screen = Screen.ONBOARDING }, onOpenTokens = { screen = Screen.TOKENS })
                             Screen.EVENING -> EveningScreen(onBack = home, onResult = { openResult(it, Screen.HOME) })
                             Screen.RESULT -> ResultScreen(LocalDate.parse(resultDay), onBack = { screen = resultBack })
                             Screen.HISTORY -> HistoryScreen(onBack = home, onOpen = { openResult(it, Screen.HISTORY) })
+                            Screen.TOKENS -> TokensScreen(onBack = { screen = Screen.SETTINGS })
                             Screen.GLOSSARY -> GlossaryScreen(onBack = { screen = glossaryBack }, focus = glossaryFocus)
                         }
                     }

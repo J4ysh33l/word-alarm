@@ -8,11 +8,11 @@ import android.database.sqlite.SQLiteOpenHelper
  * progress.db, the user's own data: words given per day, the upcoming-word queue, evening
  * sessions with scores, the review schedule and emergency dismisses. One shared instance.
  */
-class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(context, "progress.db", null, 4) {
+class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(context, "progress.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE daily (day TEXT PRIMARY KEY NOT NULL, word TEXT NOT NULL)")
-        onUpgrade(db, 1, 4)
+        onUpgrade(db, 1, 5)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -48,6 +48,17 @@ class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(contex
         if (oldVersion < 4) {
             // Weekly coach reports from Gemini, keyed by the last day they cover.
             db.execSQL("CREATE TABLE reports (until_day TEXT PRIMARY KEY NOT NULL, created INTEGER NOT NULL, model TEXT NOT NULL, json TEXT NOT NULL)")
+        }
+        if (oldVersion < 5) {
+            // Every model API call, for the Token usage page.
+            db.execSQL(
+                """CREATE TABLE api_calls (
+                    at INTEGER NOT NULL, purpose TEXT NOT NULL, model TEXT NOT NULL, ms INTEGER NOT NULL, http INTEGER NOT NULL,
+                    prompt_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, thought_tokens INTEGER NOT NULL,
+                    total_tokens INTEGER NOT NULL, error TEXT
+                )""",
+            )
+            db.execSQL("CREATE INDEX api_calls_at ON api_calls(at)")
         }
     }
 

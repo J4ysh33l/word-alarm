@@ -63,7 +63,7 @@ object CoachReports {
         val now = Profile.summary(clips) ?: return Result.NoSessions
         val previous = Profile.summary(before.mapNotNull(Profile::of))
         val request = WeeklyReport.request(clips, week.associate { it.day.toString() to it.feedback }, now, previous)
-        when (val r = GeminiClient(key).generate(GeminiModels.SCORING, request, WeeklyReport::parse)) {
+        when (val r = com.wordalarm.data.ApiLog.client(context, key, "coach report").generate(GeminiModels.SCORING, request, WeeklyReport::parse)) {
             is GeminiOutcome.Ok -> {
                 val stored = Stored(today, System.currentTimeMillis(), r.model, r.value)
                 ProgressDb.get(context).writableDatabase.insertWithOnConflict(

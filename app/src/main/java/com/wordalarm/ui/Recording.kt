@@ -52,11 +52,11 @@ fun RecordButton(recording: Boolean, level: Float, onClick: () -> Unit, label: S
 }
 
 /**
- * Mic peak (0..1, linear) to a 0..1 display value on a -50..0 dB scale. Speech peaks are often
- * only 0.02-0.3 linear, which drew as flat bars.
+ * Mic peak (0..1, linear) to a 0..1 display value on a -40..-6 dB scale. Normal speech peaks
+ * sit around -30..-10 dB, so this range fills most of the bar height.
  */
 fun loudness(peak: Float): Float =
-    if (peak <= 0f) 0f else ((20 * kotlin.math.log10(peak) + 50f) / 50f).coerceIn(0f, 1f)
+    if (peak <= 0f) 0f else ((20 * kotlin.math.log10(peak) + 40f) / 34f).coerceIn(0f, 1f)
 
 /** Rolling bar waveform of the recent mic levels. */
 @Composable
@@ -70,7 +70,7 @@ fun LevelWave(level: Float, active: Boolean, modifier: Modifier = Modifier, bars
     LaunchedEffect(active) { if (active) levels.clear() }
     val color = MaterialTheme.colorScheme.primary
     val rest = MaterialTheme.colorScheme.outlineVariant
-    Canvas(modifier.fillMaxWidth().height(56.dp)) {
+    Canvas(modifier.fillMaxWidth().height(96.dp)) {
         val slot = size.width / bars
         val w = slot * 0.55f
         for (i in 0 until bars) {

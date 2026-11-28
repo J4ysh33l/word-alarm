@@ -32,7 +32,7 @@ object ScoringSync {
         val pending = repo.unscored()
         if (pending.isEmpty()) return Result.Nothing
         val key = Prefs(context).geminiKey() ?: return Result.NoKey
-        val client = GeminiClient(key)
+        val client = com.wordalarm.data.ApiLog.client(context, key, "scoring")
         var scored = 0
         val failed = mutableListOf<String>()
         for (s in pending) {
@@ -41,10 +41,7 @@ object ScoringSync {
                 repo.setError(s.day, "Recording is missing")
                 continue
             }
-            val alarm = s.alarmClip?.let(::File)?.takeIf { it.exists() }
-            val keywords = listOf(s.word) + s.reviews
-            val request = Scoring.request(keywords, audio(clip), alarm?.let(::audio))
-            when (val r = client.generate(GeminiModels.SCORING, request, Scoring::parse)) {
+            when (val r = score(client, s, clip)) {
                 is GeminiOutcome.Ok -> {
                     store(context, repo, s, r.model, r.value)
                     scored++
@@ -61,10 +58,31 @@ object ScoringSync {
         Result.Done(scored, failed, retryLater = false)
     }
 
+    /**
+     * Scores an already-scored day again (e.g. to see how much Gemini's scores vary).
+     * Returns the error text, or null when the new score is stored.
+     */
+    suspend fun rescore(context: Context, day: java.time.LocalDate): String? = lock.withLock {
+        val repo = SessionRepository(context)
+        val s = repo.get(day) ?: return "No session that day."
+        val clip = File(s.clip).takeIf { it.exists() } ?: return "The recording was deleted."
+        val key = Prefs(context).geminiKey() ?: return "Add your Gemini API key in Settings first."
+        when (val r = score(com.wordalarm.data.ApiLog.client(context, key, "rescore"), s, clip)) {
+            is GeminiOutcome.Ok -> { store(context, repo, s, r.model, r.value, moveReviews = false); null }
+            is GeminiOutcome.Failed -> r.errors.joinToString("\n")
+        }
+    }
+
+    private fun score(client: GeminiClient, s: Session, clip: File): GeminiOutcome<com.wordalarm.gemini.ScoringResult> {
+        val alarm = s.alarmClip?.let(::File)?.takeIf { it.exists() }
+        val request = Scoring.request(listOf(s.word) + s.reviews, audio(clip), alarm?.let(::audio))
+        return client.generate(GeminiModels.SCORING, request, Scoring::parse)
+    }
+
     private fun audio(f: File): Pair<String, String> =
         (if (f.name.endsWith(".wav")) "audio/wav" else "audio/ogg") to Base64.getEncoder().encodeToString(f.readBytes())
 
-    private fun store(context: Context, repo: SessionRepository, s: Session, model: String, r: com.wordalarm.gemini.ScoringResult) {
+    private fun store(context: Context, repo: SessionRepository, s: Session, model: String, r: com.wordalarm.gemini.ScoringResult, moveReviews: Boolean = true) {
         val words = WordRepository(context)
         fun used(w: String) = SentenceRule.check(r.transcript, w, words.load(w)?.forms.orEmpty()).keywordFound
         val mainUsed = used(s.word)
@@ -75,6 +93,6 @@ object ScoringSync {
         val streak = Streaks.current(repo.completedDays().filter { !it.isAfter(s.day) }.toSet(), repo.breakDays(), s.day)
         val reviewTiers = reviewUse.filterValues { it }.keys.mapNotNull { words.load(it)?.tier }
         val total = Points.total(base, s.tier, streak, reviewTiers)
-        repo.applyScore(s.day, model, r, keywords, base, streak, total, reviewUse)
+        repo.applyScore(s.day, model, r, keywords, base, streak, total, reviewUse, moveReviews)
     }
 }

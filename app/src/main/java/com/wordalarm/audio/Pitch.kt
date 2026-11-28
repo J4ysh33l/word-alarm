@@ -21,19 +21,31 @@ object Pitch {
         val minLag = (r / MAX_HZ).toInt()
         val maxLag = (r / MIN_HZ).toInt()
         val n = x.size / hop
+        val rms = DoubleArray(n) { i -> if (i * hop + frame > x.size) 0.0 else rms(x, i * hop, frame) }
+        // The mic has no auto gain, so speech level varies a lot by phone: gate relative to this clip's loud frames.
+        val gate = maxOf(MIN_RMS, 0.1 * (rms.sorted().getOrNull((n * 0.95).toInt()) ?: 0.0))
         return FloatArray(n) { i ->
             val start = i * hop
-            if (start + frame + maxLag > x.size) 0f else pitchAt(x, start, frame, minLag, maxLag, r)
+            if (start + frame + maxLag > x.size || rms[i] < gate) 0f else pitchAt(x, start, frame, minLag, maxLag, r)
         }
+    }
+
+    /** Below this a frame is silence on any phone. */
+    private const val MIN_RMS = 0.0005
+
+    private fun rms(x: FloatArray, start: Int, frame: Int): Double {
+        var mean = 0.0
+        for (i in start until start + frame) mean += x[i]
+        mean /= frame
+        var energy = 0.0
+        for (i in start until start + frame) energy += (x[i] - mean) * (x[i] - mean)
+        return sqrt(energy / frame)
     }
 
     private fun pitchAt(x: FloatArray, start: Int, frame: Int, minLag: Int, maxLag: Int, rate: Int): Float {
         var mean = 0.0
         for (i in start until start + frame) mean += x[i]
         mean /= frame
-        var energy = 0.0
-        for (i in start until start + frame) energy += (x[i] - mean) * (x[i] - mean)
-        if (sqrt(energy / frame) < 0.01) return 0f // too quiet to be speech
         val corr = DoubleArray(maxLag + 1)
         for (lag in minLag..maxLag) {
             var xy = 0.0; var xx = 0.0; var yy = 0.0
@@ -54,12 +66,22 @@ object Pitch {
         (i == lo || c[i] >= c[i - 1]) && (i == hi || c[i] >= c[i + 1])
 
     /** A contour cleaned for drawing, and the range to draw it in. */
-    data class Display(val contour: FloatArray, val lowHz: Float, val highHz: Float, val medianHz: Float)
+    /**
+     * [lowHz]..[highHz] is the drawing range (at least an octave); [spanLowHz]..[spanHighHz] is the
+     * speaker's real 5th-95th percentile range, which [semitones] measures.
+     */
+    data class Display(
+        val contour: FloatArray, val lowHz: Float, val highHz: Float, val medianHz: Float,
+        val spanLowHz: Float, val spanHighHz: Float,
+    ) {
+        val semitones: Double get() = 12 * ln(spanHighHz.toDouble() / spanLowHz) / ln(2.0)
+    }
 
     /**
      * Cleans [contour] for display: a 5-point median filter over voiced points drops octave
-     * jumps and stray detections, and the range is the 5th-95th percentile (at least half an
-     * octave wide), so one outlier no longer squashes the rest of the line. Null if too little voice.
+     * jumps and stray detections, and the range is the 5th-95th percentile, so one outlier no longer
+     * squashes the rest of the line. The drawing range is at least an octave, so a 2-semitone wobble
+     * looks as small as it sounds instead of filling the graph. Null if too little voice.
      */
     fun display(contour: FloatArray): Display? {
         val smooth = FloatArray(contour.size) { i ->
@@ -73,13 +95,15 @@ object Pitch {
         if (voiced.size < 5) return null
         fun pct(p: Double) = voiced[((voiced.size - 1) * p).toInt()]
         val med = pct(0.5)
-        var lo = pct(0.05)
-        var hi = pct(0.95)
-        if (hi / lo < 1.41f) { // widen around the median to at least half an octave
-            lo = med / 1.19f
-            hi = med * 1.19f
+        val spanLo = pct(0.05)
+        val spanHi = pct(0.95)
+        var lo = spanLo
+        var hi = spanHi
+        if (hi / lo < 2f) { // widen around the median to at least an octave
+            lo = minOf(lo, med / 1.414f)
+            hi = maxOf(hi, med * 1.414f)
         }
-        return Display(smooth, lo, hi, med)
+        return Display(smooth, lo, hi, med, spanLo, spanHi)
     }
 
     /**
