@@ -15,8 +15,8 @@ object WordAudioTts {
     data class Clips(val rate: Int, val clips: List<ShortArray>)
 
     fun request(word: String, sentence: String): JSONObject {
-        val script = "Read this for an English learner, slowly and clearly, in a neutral accent. " +
-            "Say the word, pause briefly, then read the sentence. Do not add anything.\n\n$word. $sentence"
+        // TTS models want a short style cue then the text; longer instructions make some reply in text (HTTP 400).
+        val script = "Say slowly and clearly, in a neutral accent: $word. ... $sentence"
         return JSONObject()
             .put("contents", GeminiClient.userContent(script))
             .put(
