@@ -36,11 +36,13 @@ data class EveningUiState(
     val message: String? = null,
     /** True once the + button found no more past words to add. */
     val noMoreReviews: Boolean = false,
+    /** A finished recording waiting for Send or Record again; a WAV in the cache for listening back. */
+    val draftPath: String? = null,
     /** Set once the clip is saved: open its result screen. */
     val savedDay: LocalDate? = null,
 ) {
     companion object {
-        const val MAX_SECONDS = 60
+        const val MAX_SECONDS = 120
         const val MIN_SECONDS = 10
         val SAVE_STEPS = listOf("Analysing pitch", "Compressing audio (Opus)", "Saving the session")
     }
@@ -50,6 +52,8 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = SessionRepository(app)
     private val recorder = AudioRecorder()
     private val _state = MutableStateFlow(EveningUiState())
+    private var draft: FloatArray? = null
+    private val draftFile = File(app.cacheDir, "evening-draft.wav")
     val state: StateFlow<EveningUiState> = _state
 
     init {
@@ -77,6 +81,7 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
     fun record() {
         val plan = _state.value.plan ?: return
         if (_state.value.recording || _state.value.saving) return
+        discardDraft()
         _state.update { it.copy(recording = true, seconds = 0f, level = 0f, message = null) }
         viewModelScope.launch {
             val samples = try {
@@ -92,15 +97,41 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(recording = false, message = "Too short (%.0f s). Speak for at least %d seconds.".format(seconds, EveningUiState.MIN_SECONDS)) }
                 return@launch
             }
-            _state.update { it.copy(recording = false, saving = true, saveStep = 0, savedSeconds = seconds) }
+            // Hold it as a draft: the speaker listens back, then sends it or records again.
+            draft = samples
+            try {
+                withContext(Dispatchers.IO) { AudioRecorder.writeWav(draftFile, samples) }
+            } catch (t: Throwable) {
+                // Playback only: the clip can still be sent without listening back.
+                _state.update { it.copy(message = "Can't play it back (${t.message}), but you can still send it.") }
+            }
+            _state.update { it.copy(recording = false, draftPath = draftFile.path) }
+        }
+    }
+
+    /** Saves the draft and queues it for scoring. */
+    fun send() {
+        val plan = _state.value.plan ?: return
+        val samples = draft ?: return
+        if (_state.value.saving) return
+        val seconds = samples.size.toFloat() / AudioRecorder.SAMPLE_RATE
+        _state.update { it.copy(saving = true, saveStep = 0, savedSeconds = seconds) }
+        viewModelScope.launch {
             try {
                 withContext(Dispatchers.Default) { save(plan, samples) }
+                discardDraft()
                 SyncJob.runNow(getApplication())
                 _state.update { it.copy(saving = false, savedDay = plan.day) }
             } catch (t: Throwable) {
                 _state.update { it.copy(saving = false, message = "Couldn't save the recording: ${t.message}") }
             }
         }
+    }
+
+    private fun discardDraft() {
+        draft = null
+        draftFile.delete()
+        _state.update { it.copy(draftPath = null) }
     }
 
     fun stop() = recorder.stop()
@@ -122,5 +153,8 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
         SessionRepository(app).saveRecording(plan, clip.path, alarm?.path, pitch, mono)
     }
 
-    override fun onCleared() = recorder.stop()
+    override fun onCleared() {
+        recorder.stop()
+        draftFile.delete()
+    }
 }

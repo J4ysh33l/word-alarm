@@ -163,21 +163,43 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
         }
 
         if (clipExists) {
+            // Free and on the phone: only the pitch graph.
             OutlinedButton(
                 onClick = {
                     busy = true
-                    note = "Recalculating pitch, then scoring again with Gemini… up to a minute."
+                    note = "Recalculating pitch…"
                     scope.launch {
-                        val before = s
                         note = withContext(Dispatchers.IO) {
                             runCatching {
                                 val (samples, rate) = ClipDecoder.decode(java.io.File(s.clip))
                                 val pitch = Pitch.contour(samples, rate)
                                 SessionRepository(context).updatePitch(day, pitch, Pitch.monotone(pitch))
+                                "Pitch recalculated."
+                            }.getOrElse { "Failed: ${it.message}" }
+                        }
+                        busy = false
+                        reload++
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
+            ) {
+                Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
+                Text("Redo pitch (free)", Modifier.padding(start = 8.dp))
+            }
+            // Sends the clip to Gemini again, so it costs about as much as the first scoring.
+            OutlinedButton(
+                onClick = {
+                    busy = true
+                    note = "Scoring again with Gemini… up to a minute."
+                    scope.launch {
+                        val before = s
+                        note = withContext(Dispatchers.IO) {
+                            runCatching {
                                 val err = ScoringSync.rescore(context, day)
                                 val after = SessionRepository(context).get(day)
                                 when {
-                                    err != null -> "Pitch updated. Scoring failed:\n$err"
+                                    err != null -> "Scoring failed:\n$err"
                                     after == null -> null
                                     else -> "Before → now\n" +
                                         "Overall ${before.base} → ${after.base}\n" +
@@ -194,10 +216,10 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
                     }
                 },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp),
             ) {
                 Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
-                Text("Redo analysis", Modifier.padding(start = 8.dp))
+                Text("Rescore with Gemini (~4k tokens)", Modifier.padding(start = 8.dp))
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             note?.takeIf { s.scored }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }

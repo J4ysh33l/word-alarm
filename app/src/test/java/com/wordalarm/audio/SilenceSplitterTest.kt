@@ -58,21 +58,28 @@ class SilenceSplitterTest {
         assertNull(SilenceSplitter.split(quiet(10.0), rate, 2))
     }
 
-    @Test fun ttsParseDecodesAndSplits() {
-        val pcm = items(2)
+    private fun ttsResponse(pcm: ShortArray): JSONObject {
         val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN).also { b -> pcm.forEach { b.putShort(it) } }.array()
         val part = JSONObject().put(
             "inlineData",
             JSONObject().put("mimeType", "audio/L16;codec=pcm;rate=24000").put("data", Base64.getEncoder().encodeToString(bytes)),
         )
-        val response = JSONObject().put(
+        return JSONObject().put(
             "candidates",
             JSONArray().put(JSONObject().put("content", JSONObject().put("parts", JSONArray().put(part)))),
         )
-        val clips = WordAudioTts.parse(response, 2)
+    }
+
+    @Test fun ttsParseDecodesOneWord() {
+        val clips = WordAudioTts.parse(ttsResponse(items(1)))
         assertNotNull(clips)
         assertEquals(24_000, clips!!.rate)
-        assertEquals(2, clips.clips.size)
-        assertNull(WordAudioTts.parse(response, 5))
+        assertEquals(1, clips.clips.size)
+    }
+
+    @Test fun ttsParseKeepsAudioItCannotTrim() {
+        // Two items with no clean gap still count as one clip: paid-for audio is kept, not re-requested.
+        assertNotNull(WordAudioTts.parse(ttsResponse(items(2, gap = 0.05))))
+        assertNull(WordAudioTts.parse(ttsResponse(ShortArray(100))))
     }
 }

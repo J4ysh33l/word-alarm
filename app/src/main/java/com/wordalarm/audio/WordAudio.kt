@@ -34,7 +34,8 @@ object WordAudio {
 
     /**
      * Tops up the upcoming-word queue and, if it is running low on audio (or [force]), makes audio
-     * for every upcoming word that lacks it, in one TTS call. Blocking: run on a background thread.
+     * for every upcoming word that lacks it, one TTS call per word. A word that fails is skipped
+     * until the next sync; only a network or key problem stops the rest. Blocking: background thread.
      */
     suspend fun sync(context: Context, force: Boolean = false): SyncResult {
         val upcoming = WordRepository(context).upcoming(BATCH)
@@ -43,14 +44,22 @@ object WordAudio {
         if (missing.isEmpty() || (!force && ready >= LOW_WATER)) return SyncResult.NotNeeded
         val key = Prefs(context).geminiKey() ?: return SyncResult.NoKey
 
-        val request = WordAudioTts.request(missing.map { it.word to it.example })
-        return when (val r = com.wordalarm.data.ApiLog.client(context, key, "word audio").generate(GeminiModels.TTS, request) { WordAudioTts.parse(it, missing.size) }) {
-            is GeminiOutcome.Ok -> {
-                missing.zip(r.value.clips).forEach { (w, clip) -> save(context, w.word, clip, r.value.rate) }
-                SyncResult.Made(r.model, missing.map { it.word })
+        val client = com.wordalarm.data.ApiLog.client(context, key, "word audio")
+        val made = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+        var model = ""
+        for (w in missing) {
+            when (val r = client.generate(GeminiModels.TTS, WordAudioTts.request(w.word, w.example), WordAudioTts::parse)) {
+                is GeminiOutcome.Ok -> { save(context, w.word, r.value.clips.single(), r.value.rate); made += w.word; model = r.model }
+                is GeminiOutcome.Failed -> {
+                    errors += r.errors
+                    // Network or key trouble hits every word alike; a bad clip for one word does not.
+                    if (r.errors.any { "network" in it || "API key" in it }) break
+                }
             }
-            is GeminiOutcome.Failed -> SyncResult.Failed(r.errors, r.retryLater)
         }
+        // No retry loop: a word that failed waits for the next daily sync instead of burning tokens again now.
+        return if (made.isNotEmpty()) SyncResult.Made(model, made) else SyncResult.Failed(errors, retryLater = false)
     }
 
     private fun save(context: Context, word: String, pcm: ShortArray, rate: Int) {

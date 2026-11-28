@@ -56,7 +56,7 @@ object Scoring {
      */
     fun request(keywords: List<String>, evening: Pair<String, String>, alarm: Pair<String, String>?): JSONObject {
         val prompt = buildString {
-            appendLine("You are an English speaking coach. Audio 1 is a one-minute practice clip.")
+            appendLine("You are an English speaking coach. Audio 1 is a practice clip of up to two minutes.")
             appendLine("The speaker had to use these keywords: ${keywords.joinToString()}.")
             appendLine("Transcribe audio 1 verbatim, including filler words.")
             appendLine("Score audio 1:")
@@ -71,7 +71,7 @@ object Scoring {
             appendLine("For every topic except phrasings, fill three fields with the same depth: observed = what you observed, quoting the exact words or moments from the clip;")
             appendLine("why = why it matters for a listener; improve = one or two concrete drills or habits to improve it before the next session.")
             appendLine("- fluency: speaking rate, where pauses fell (mid-phrase vs between ideas), filler words with a count, restarts.")
-            appendLine("- confidence: volume and steadiness over the minute, trailing-off endings, hedging words, rushed passages.")
+            appendLine("- confidence: volume and steadiness over the clip, trailing-off endings, hedging words, rushed passages.")
             appendLine("- accent: name specific sounds or words that were unclear or non-standard, how they sounded, and how to place the mouth or stress the syllable instead. Intelligibility is the goal, not a native accent.")
             appendLine("- clarity: articulation, mumbled words, word endings dropped.")
             appendLine("- consistency: whether quality held from start to end of the clip.")

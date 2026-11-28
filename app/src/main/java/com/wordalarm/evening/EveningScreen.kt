@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.wordalarm.ui.ClipPlayer
 import com.wordalarm.ui.Group
 import com.wordalarm.ui.LevelWave
 import com.wordalarm.ui.Notice
@@ -111,8 +113,8 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                 // The recorder.
                 Group(color = c.surfaceContainer, padding = 24.dp, spacing = 16.dp) {
                     Text(
-                        "Speak for up to a minute using " + (if (plan.reviews.isEmpty()) "the word" else "all the words") +
-                            ". Tell a story, describe your day, argue a point.",
+                        "Speak for up to two minutes using " + (if (plan.reviews.isEmpty()) "the word" else "all the words") +
+                            ". Tell a story, describe your day, argue a point. Tap stop when you're done.",
                         Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
@@ -132,6 +134,13 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                                 Text("Allow microphone")
                             }
                             state.saving -> SaveProgress(state.saveStep, state.savedSeconds)
+                            state.draftPath != null -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                ClipPlayer(state.draftPath!!, "Tonight's clip (not sent)")
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OutlinedButton(onClick = vm::record, Modifier.weight(1f).height(56.dp)) { Text("Record again") }
+                                    Button(onClick = vm::send, Modifier.weight(1f).height(56.dp)) { Text("Send") }
+                                }
+                            }
                             else -> {
                                 RecordButton(
                                     recording = state.recording,
