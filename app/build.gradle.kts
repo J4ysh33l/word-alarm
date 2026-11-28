@@ -20,9 +20,23 @@ android {
         versionName = "0.2.0"
     }
 
+    // Release key lives outside the repo; its path and password come from ~/.gradle/gradle.properties.
+    val storePath = providers.gradleProperty("WORDALARM_STORE_FILE").orNull
+    signingConfigs {
+        if (storePath != null) create("release") {
+            storeFile = file(storePath)
+            storePassword = providers.gradleProperty("WORDALARM_STORE_PASSWORD").get()
+            keyAlias = "wordalarm"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
