@@ -14,11 +14,14 @@ object WordAudioTts {
 
     data class Clips(val rate: Int, val clips: List<ShortArray>)
 
-    fun request(word: String, sentence: String): JSONObject {
-        // TTS models want a short style cue then the text; longer instructions make some reply in text (HTTP 400).
-        val script = "Say slowly and clearly, in a neutral accent: $word. ... $sentence"
-        return JSONObject()
-            .put("contents", GeminiClient.userContent(script))
+    // TTS models want a short style cue then the text; longer instructions make some reply in text (HTTP 400).
+    fun request(word: String, sentence: String): JSONObject =
+        speech("Say slowly and clearly, in a neutral accent: $word. ... $sentence", VOICE)
+
+    /** A TTS request: [cueAndText] is a short style cue, a colon, then the text to read. */
+    fun speech(cueAndText: String, voice: String): JSONObject =
+        JSONObject()
+            .put("contents", GeminiClient.userContent(cueAndText))
             .put(
                 "generationConfig",
                 JSONObject()
@@ -27,11 +30,10 @@ object WordAudioTts {
                         "speechConfig",
                         JSONObject().put(
                             "voiceConfig",
-                            JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", VOICE)),
+                            JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice)),
                         ),
                     ),
             )
-    }
 
     /** Decodes the audio and trims the silence around it; null if there is no usable speech (so the next model is tried). */
     fun parse(response: JSONObject): Clips? {
@@ -41,7 +43,7 @@ object WordAudioTts {
         val sb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val pcm = ShortArray(sb.remaining()).also { sb.get(it) }
         // Audio that is paid for is kept: if trimming fails, use it untrimmed rather than ask another model.
-        val clip = SilenceSplitter.split(pcm, rate, 1, maxSec = 20.0)?.single() ?: pcm.takeIf { it.size >= rate } ?: return null
+        val clip = SilenceSplitter.split(pcm, rate, 1, maxSec = 300.0)?.single() ?: pcm.takeIf { it.size >= rate } ?: return null
         return Clips(rate, listOf(clip))
     }
 

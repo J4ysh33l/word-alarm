@@ -60,7 +60,7 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
-    LaunchedEffect(state.savedDay) { state.savedDay?.let(onResult) }
+    LaunchedEffect(state.savedDay) { state.savedDay?.let { vm.resultShown(); onResult(it) } }
     val c = MaterialTheme.colorScheme
 
     ScreenScaffold(title = "Tonight's session", onBack = onBack) {
@@ -75,14 +75,22 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                 if (state.alreadyDone) {
                     Group {
                         Text("You've already recorded tonight's clip.", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (state.practiceLeft > 0) "Practice again below: ${state.practiceLeft} left today. Gemini gives feedback; points and streak don't change."
+                            else "No practice attempts left today.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.onSurfaceVariant,
+                        )
                         Button(onClick = { onResult(plan.day) }, Modifier.fillMaxWidth()) { Text("See results") }
                     }
-                    WordDetails(plan.word)
-                    return@ScreenScaffold
+                    if (state.practiceLeft <= 0 && state.draftPath == null) {
+                        WordDetails(plan.word)
+                        return@ScreenScaffold
+                    }
                 }
 
-                val canAdd = !state.recording && !state.noMoreReviews && plan.reviews.size < com.wordalarm.data.Review.MAX_REVIEWS
-                if (plan.reviews.isNotEmpty() || canAdd) {
+                val canAdd = !state.alreadyDone && !state.recording && !state.noMoreReviews && plan.reviews.size < com.wordalarm.data.Review.MAX_REVIEWS
+                if (!state.alreadyDone && (plan.reviews.isNotEmpty() || canAdd)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle("Also use", Modifier.weight(1f))
                         if (canAdd) androidx.compose.material3.TextButton(onClick = vm::addReview, Modifier.padding(top = 16.dp)) {
@@ -132,6 +140,10 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                         when {
                             !micGranted -> Button(onClick = { askMic.launch(Manifest.permission.RECORD_AUDIO) }, Modifier.height(56.dp)) {
                                 Text("Allow microphone")
+                            }
+                            state.saving && state.alreadyDone -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                CircularProgressIndicator(Modifier.size(28.dp))
+                                Text("Scoring your practice with Gemini… up to a minute.", style = MaterialTheme.typography.bodyLarge)
                             }
                             state.saving -> SaveProgress(state.saveStep, state.savedSeconds)
                             state.draftPath != null -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -25,6 +25,8 @@ data class EveningUiState(
     val plan: EveningPlan? = null,
     val loadError: String? = null,
     val alreadyDone: Boolean = false,
+    /** Practice attempts left today, once the day's clip is sent (feedback only, no points). */
+    val practiceLeft: Int = 0,
     val recording: Boolean = false,
     val seconds: Float = 0f,
     val level: Float = 0f,
@@ -60,7 +62,7 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val day = SessionDay.of(LocalDateTime.now())
             runCatching { (repo.get(day) != null) to repo.plan(day) }
-                .onSuccess { (done, plan) -> _state.update { it.copy(plan = plan, alreadyDone = done) } }
+                .onSuccess { (done, plan) -> _state.update { it.copy(plan = plan, alreadyDone = done, practiceLeft = Practice.left(app, day)) } }
                 .onFailure { e -> _state.update { it.copy(loadError = e.message ?: e.toString()) } }
         }
     }
@@ -109,11 +111,12 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Saves the draft and queues it for scoring. */
+    /** Saves the draft and queues it for scoring; after the day's clip, scores it as practice instead. */
     fun send() {
         val plan = _state.value.plan ?: return
         val samples = draft ?: return
         if (_state.value.saving) return
+        if (_state.value.alreadyDone) return sendPractice(plan.day, samples)
         val seconds = samples.size.toFloat() / AudioRecorder.SAMPLE_RATE
         _state.update { it.copy(saving = true, saveStep = 0, savedSeconds = seconds) }
         viewModelScope.launch {
@@ -121,12 +124,34 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Default) { save(plan, samples) }
                 discardDraft()
                 SyncJob.runNow(getApplication())
-                _state.update { it.copy(saving = false, savedDay = plan.day) }
+                _state.update { it.copy(saving = false, savedDay = plan.day, alreadyDone = true, practiceLeft = Practice.MAX_PER_DAY) }
             } catch (t: Throwable) {
                 _state.update { it.copy(saving = false, message = "Couldn't save the recording: ${t.message}") }
             }
         }
     }
+
+    private fun sendPractice(day: LocalDate, samples: FloatArray) {
+        _state.update { it.copy(saving = true, message = null) }
+        viewModelScope.launch {
+            val err = withContext(Dispatchers.IO) {
+                runCatching {
+                    val s = repo.get(day) ?: return@runCatching "Tonight's session is missing."
+                    Practice.score(getApplication(), s, samples)
+                }.getOrElse { it.message ?: it.toString() }
+            }
+            if (err == null) {
+                discardDraft()
+                _state.update { it.copy(saving = false, practiceLeft = it.practiceLeft - 1, savedDay = day) }
+            } else {
+                // Keep the draft so it can be sent again.
+                _state.update { it.copy(saving = false, message = "Practice not scored: $err") }
+            }
+        }
+    }
+
+    /** Called once the result screen opened, so coming back here doesn't jump there again. */
+    fun resultShown() = _state.update { it.copy(savedDay = null) }
 
     private fun discardDraft() {
         draft = null

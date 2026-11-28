@@ -185,6 +185,7 @@ class SessionRepository(context: Context) {
             db.endTransaction()
         }
         java.io.File(app.filesDir, "recordings").deleteRecursively()
+        java.io.File(app.filesDir, "practice").deleteRecursively()
     }
 
     fun completedDays(): Set<LocalDate> = db.strings("SELECT day FROM sessions").map(LocalDate::parse).toSet()

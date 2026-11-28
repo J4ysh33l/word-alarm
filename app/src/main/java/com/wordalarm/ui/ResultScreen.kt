@@ -58,6 +58,8 @@ import com.wordalarm.data.Session
 import com.wordalarm.data.SessionRepository
 import com.wordalarm.evening.ScoringSync
 import com.wordalarm.gemini.Scoring
+import com.wordalarm.evening.PerfectVoice
+import com.wordalarm.evening.Practice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -221,8 +223,56 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
                 Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
                 Text("Rescore with Gemini (~4k tokens)", Modifier.padding(start = 8.dp))
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            note?.takeIf { s.scored }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+        }
+        val perfect by produceState<PerfectVoice.Made?>(null, reload) { value = withContext(Dispatchers.IO) { PerfectVoice.find(s) } }
+        if (s.scored) {
+            // Two Gemini calls: rewrite the transcript, then a voice reads it.
+            OutlinedButton(
+                onClick = {
+                    busy = true
+                    note = "Writing the improved script, then recording it… up to two minutes."
+                    scope.launch {
+                        note = withContext(Dispatchers.IO) {
+                            runCatching { PerfectVoice.make(context, s) }.getOrElse { "Failed: ${it.message}" } ?: "Perfect version ready below."
+                        }
+                        busy = false
+                        reload++
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp),
+            ) {
+                Icon(AppIcons.Mic, null, Modifier.size(18.dp))
+                Text(if (perfect == null) "Perfect voice (~4k tokens)" else "Make perfect voice again (~4k tokens)", Modifier.padding(start = 8.dp))
+            }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        note?.takeIf { s.scored }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+
+        perfect?.let { p ->
+            SectionTitle("Perfect version")
+            Group {
+                Text(
+                    "Your clip rewritten with the feedback applied, read by a model voice. Listen for where it rises, falls and pauses.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.onSurfaceVariant,
+                )
+                ClipPlayer(p.audio.path, "Perfect version · ${s.word}")
+                SelectionContainer { Text(p.script, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+
+        val practice by produceState(emptyList<Practice.Attempt>(), reload) { value = withContext(Dispatchers.IO) { Practice.attempts(context, day) } }
+        practice.forEach { a ->
+            SectionTitle("Practice ${a.n} · no points")
+            Group {
+                Text(
+                    "Usage ${a.result.usage}/${Scoring.USAGE_MAX} · Fluency ${a.result.fluency}/${Scoring.FLUENCY_MAX} · Confidence ${a.result.confidence}/${Scoring.CONFIDENCE_MAX}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                ClipPlayer(a.clip.path, "Practice ${a.n} · ${s.word}")
+            }
+            Feedback(s.copy(transcript = a.result.transcript, feedback = a.result.feedback, alarmFeedback = null))
         }
 
         if (s.scored && clipExists) {
