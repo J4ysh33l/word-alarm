@@ -68,7 +68,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
+fun ResultScreen(day: LocalDate, onBack: () -> Unit, onPractice: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
@@ -166,6 +166,7 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
 
         if (clipExists) {
             // Free and on the phone: only the pitch graph.
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
                     busy = true
@@ -184,10 +185,10 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
                     }
                 },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
             ) {
                 Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
-                Text("Redo pitch (free)", Modifier.padding(start = 8.dp))
+                Text("Redo pitch", Modifier.padding(start = 8.dp))
             }
             // Sends the clip to Gemini again, so it costs about as much as the first scoring.
             OutlinedButton(
@@ -218,10 +219,11 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
                     }
                 },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
             ) {
                 Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
-                Text("Rescore with Gemini (~4k tokens)", Modifier.padding(start = 8.dp))
+                Text("Rescore", Modifier.padding(start = 8.dp))
+            }
             }
         }
         val perfect by produceState<PerfectVoice.Made?>(null, reload) { value = withContext(Dispatchers.IO) { PerfectVoice.find(s) } }
@@ -243,7 +245,7 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp),
             ) {
                 Icon(AppIcons.Mic, null, Modifier.size(18.dp))
-                Text(if (perfect == null) "Perfect voice (~4k tokens)" else "Make perfect voice again (~4k tokens)", Modifier.padding(start = 8.dp))
+                Text(if (perfect == null) "Perfect voice" else "Perfect voice again", Modifier.padding(start = 8.dp))
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -273,6 +275,14 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
                 ClipPlayer(a.clip.path, "Practice ${a.n} · ${s.word}")
             }
             Feedback(s.copy(transcript = a.result.transcript, feedback = a.result.feedback, alarmFeedback = null))
+        }
+        // Practice is only for tonight's word, until the day rolls over at 2 a.m.
+        val left = Practice.MAX_PER_DAY - practice.size
+        if (day == com.wordalarm.data.SessionDay.of(java.time.LocalDateTime.now())) {
+            Button(onClick = onPractice, enabled = left > 0, modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp)) {
+                Icon(AppIcons.Mic, null, Modifier.size(18.dp))
+                Text(if (left > 0) "Practice again ($left left today)" else "No practice left today", Modifier.padding(start = 8.dp))
+            }
         }
 
         if (s.scored && clipExists) {

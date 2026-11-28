@@ -6,7 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -64,12 +68,16 @@ class MainActivity : ComponentActivity() {
                     }
                     CompositionLocalProvider(LocalOpenGlossary provides openGlossary) {
                         when (screen) {
-                            Screen.HOME -> HomeScreen(onNavigate = { screen = it }, onOpenResult = { openResult(it, Screen.HOME) })
+                            Screen.HOME -> Box(Modifier.fillMaxSize().swipe(onLeft = { screen = Screen.HISTORY })) {
+                                HomeScreen(onNavigate = { screen = it }, onOpenResult = { openResult(it, Screen.HOME) })
+                            }
                             Screen.ONBOARDING -> OnboardingScreen(onBack = home, onOpenSettings = { screen = Screen.SETTINGS })
                             Screen.SETTINGS -> SettingsScreen(onBack = home, onOpenSetup = { screen = Screen.ONBOARDING }, onOpenTokens = { screen = Screen.TOKENS })
                             Screen.EVENING -> EveningScreen(onBack = home, onResult = { openResult(it, Screen.HOME) })
-                            Screen.RESULT -> ResultScreen(LocalDate.parse(resultDay), onBack = { screen = resultBack })
-                            Screen.HISTORY -> HistoryScreen(onBack = home, onOpen = { openResult(it, Screen.HISTORY) })
+                            Screen.RESULT -> ResultScreen(LocalDate.parse(resultDay), onBack = { screen = resultBack }, onPractice = { screen = Screen.EVENING })
+                            Screen.HISTORY -> Box(Modifier.fillMaxSize().swipe(onRight = { screen = Screen.HOME })) {
+                                HistoryScreen(onBack = home, onOpen = { openResult(it, Screen.HISTORY) })
+                            }
                             Screen.TOKENS -> TokensScreen(onBack = { screen = Screen.SETTINGS })
                             Screen.GLOSSARY -> GlossaryScreen(onBack = { screen = glossaryBack }, focus = glossaryFocus)
                         }
@@ -93,4 +101,13 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_EVENING = "open_evening"
     }
+}
+
+/** Instagram-style page swipe: a horizontal drag past 120 dp calls [onLeft] (finger moves left) or [onRight]. */
+private fun Modifier.swipe(onLeft: () -> Unit = {}, onRight: () -> Unit = {}) = pointerInput(Unit) {
+    var dx = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { dx = 0f },
+        onDragEnd = { if (dx < -120.dp.toPx()) onLeft() else if (dx > 120.dp.toPx()) onRight() },
+    ) { _, d -> dx += d }
 }
