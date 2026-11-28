@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,14 +19,16 @@ import com.wordalarm.alarm.AlarmActivity
 import com.wordalarm.alarm.AlarmService
 import com.wordalarm.evening.EveningScreen
 import com.wordalarm.ui.AppTheme
+import com.wordalarm.ui.GlossaryScreen
 import com.wordalarm.ui.HistoryScreen
+import com.wordalarm.ui.LocalOpenGlossary
 import com.wordalarm.ui.HomeScreen
 import com.wordalarm.ui.OnboardingScreen
 import com.wordalarm.ui.ResultScreen
 import com.wordalarm.ui.SettingsScreen
 import java.time.LocalDate
 
-enum class Screen { HOME, ONBOARDING, SETTINGS, EVENING, RESULT, HISTORY }
+enum class Screen { HOME, ONBOARDING, SETTINGS, EVENING, RESULT, HISTORY, GLOSSARY }
 
 class MainActivity : ComponentActivity() {
     // Set by the evening reminder notification.
@@ -47,16 +50,26 @@ class MainActivity : ComponentActivity() {
                     }
                     val home = { screen = Screen.HOME }
                     val openResult = { day: LocalDate, from: Screen -> resultDay = day.toString(); resultBack = from; screen = Screen.RESULT }
+                    var glossaryBack by rememberSaveable { mutableStateOf(Screen.HOME) }
+                    var glossaryFocus by rememberSaveable { mutableStateOf<String?>(null) }
+                    val openGlossary = { term: String? -> glossaryFocus = term; glossaryBack = screen; screen = Screen.GLOSSARY }
                     BackHandler(enabled = screen != Screen.HOME) {
-                        screen = if (screen == Screen.RESULT) resultBack else Screen.HOME
+                        screen = when (screen) {
+                            Screen.RESULT -> resultBack
+                            Screen.GLOSSARY -> glossaryBack
+                            else -> Screen.HOME
+                        }
                     }
-                    when (screen) {
-                        Screen.HOME -> HomeScreen(onNavigate = { screen = it }, onOpenResult = { openResult(it, Screen.HOME) })
-                        Screen.ONBOARDING -> OnboardingScreen(onBack = home, onOpenSettings = { screen = Screen.SETTINGS })
-                        Screen.SETTINGS -> SettingsScreen(onBack = home, onOpenSetup = { screen = Screen.ONBOARDING })
-                        Screen.EVENING -> EveningScreen(onBack = home, onResult = { openResult(it, Screen.HOME) })
-                        Screen.RESULT -> ResultScreen(LocalDate.parse(resultDay), onBack = { screen = resultBack })
-                        Screen.HISTORY -> HistoryScreen(onBack = home, onOpen = { openResult(it, Screen.HISTORY) })
+                    CompositionLocalProvider(LocalOpenGlossary provides openGlossary) {
+                        when (screen) {
+                            Screen.HOME -> HomeScreen(onNavigate = { screen = it }, onOpenResult = { openResult(it, Screen.HOME) })
+                            Screen.ONBOARDING -> OnboardingScreen(onBack = home, onOpenSettings = { screen = Screen.SETTINGS })
+                            Screen.SETTINGS -> SettingsScreen(onBack = home, onOpenSetup = { screen = Screen.ONBOARDING })
+                            Screen.EVENING -> EveningScreen(onBack = home, onResult = { openResult(it, Screen.HOME) })
+                            Screen.RESULT -> ResultScreen(LocalDate.parse(resultDay), onBack = { screen = resultBack })
+                            Screen.HISTORY -> HistoryScreen(onBack = home, onOpen = { openResult(it, Screen.HISTORY) })
+                            Screen.GLOSSARY -> GlossaryScreen(onBack = { screen = glossaryBack }, focus = glossaryFocus)
+                        }
                     }
                 }
             }

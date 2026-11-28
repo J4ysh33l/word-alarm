@@ -13,6 +13,11 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
@@ -54,31 +59,84 @@ fun WordDetails(w: Word) {
     val speak = rememberSpeaker()
     Group {
         Text("“${w.example}”", style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
-        if (w.synonyms.isNotEmpty()) Labeled("Synonyms · tap to hear") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                w.synonyms.forEach { syn ->
-                    androidx.compose.material3.Surface(
-                        onClick = { speak(syn) },
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = c.secondaryContainer,
-                        contentColor = c.onSecondaryContainer,
-                        modifier = Modifier.heightIn(min = 40.dp),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            androidx.compose.material3.Icon(AppIcons.Speaker, "Hear $syn", Modifier.size(18.dp))
-                            Text(syn, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
-        }
-        if (w.forms.isNotEmpty()) Labeled("Forms") { Text(w.forms.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium) }
+        if (w.synonyms.isNotEmpty()) Labeled("Synonyms · tap to hear") { SpeakChips(w.synonyms, speak) }
+        if (w.antonyms.isNotEmpty()) Labeled("Antonyms · tap to hear") { SpeakChips(w.antonyms, speak) }
+        if (w.family.isNotEmpty() || w.forms.isNotEmpty()) WordFamily(w, speak)
         if (w.etymology.isNotBlank()) Labeled("Origin") {
             Text(w.etymology, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        }
+    }
+}
+
+/** Glossary term behind each family label, for its "?" link. */
+private val LABEL_TERMS = mapOf(
+    "past" to "Tense", "past with have" to "Participle", "-ing" to "Participle", "he/she/it" to "Subject–verb",
+    "plural" to "Countable", "as a noun" to "Part of speech", "as a verb" to "Part of speech",
+    "describes a thing" to "Part of speech", "how it's done" to "Part of speech", "opposite" to "Prefix",
+)
+
+/** Folded "Word family" row: up to 4 useful forms, each with a plain label, example and an optional tip. */
+@Composable
+private fun WordFamily(w: Word, speak: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val openGlossary = LocalOpenGlossary.current
+    var open by androidx.compose.runtime.saveable.rememberSaveable(w.word) { androidx.compose.runtime.mutableStateOf(false) }
+    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.TextButton(onClick = { open = !open }, Modifier.weight(1f)) {
+                Text(
+                    "Word family" + if (w.family.isNotEmpty()) " (${w.family.size})" else "",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = c.onSurfaceVariant,
+                )
+                androidx.compose.material3.Icon(
+                    if (open) androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp
+                    else androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown,
+                    if (open) "Hide word family" else "Show word family",
+                    tint = c.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.IconButton(onClick = { openGlossary("Word family") }) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Info, "What is a word family?", tint = c.onSurfaceVariant)
+            }
+        }
+        if (!open) return@Column
+        w.family.forEach { m ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(m.form, style = MaterialTheme.typography.titleLarge)
+                    val term = LABEL_TERMS[m.label]
+                    androidx.compose.material3.Surface(
+                        onClick = { term?.let(openGlossary) },
+                        enabled = term != null,
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = c.surfaceContainerHigh,
+                        contentColor = c.onSurface,
+                    ) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(m.label, style = MaterialTheme.typography.labelMedium)
+                            if (term != null) androidx.compose.material3.Icon(
+                                androidx.compose.material.icons.Icons.Filled.Info, "Explain ${m.label}",
+                                Modifier.padding(start = 4.dp).size(14.dp),
+                            )
+                        }
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.IconButton(onClick = { speak(m.form) }) {
+                        androidx.compose.material3.Icon(AppIcons.Speaker, "Hear ${m.form}", tint = c.primary)
+                    }
+                }
+                Text(m.example, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic)
+                m.tip?.let { Text("Tip: $it", style = MaterialTheme.typography.bodySmall, color = c.tertiary) }
+            }
+        }
+        if (w.forms.isNotEmpty()) {
+            Text(
+                "The alarm accepts: " + (listOf(w.word) + w.forms).distinct().joinToString(", "),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.onSurfaceVariant,
+            )
         }
     }
 }
@@ -91,3 +149,29 @@ private fun Labeled(label: String, content: @Composable () -> Unit) {
     }
 }
 
+/** Tap-to-hear chips for short words (synonyms, antonyms). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SpeakChips(items: List<String>, speak: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { item ->
+            androidx.compose.material3.Surface(
+                onClick = { speak(item) },
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = c.secondaryContainer,
+                contentColor = c.onSecondaryContainer,
+                modifier = Modifier.heightIn(min = 40.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    androidx.compose.material3.Icon(AppIcons.Speaker, "Hear $item", Modifier.size(18.dp))
+                    Text(item, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}

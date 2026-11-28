@@ -6,7 +6,7 @@ The **alarm works fully offline**. Evening scoring and word audio come from Gemi
 ## Daily loop
 ### Evening session (the only scored event)
 - Reminder at a per-weekday time set by the user; can be completed until a fixed **2 a.m.** deadline.
-- Shows the word: meaning, origin, 3 synonyms, IPA, word forms (tense, plural/singular, spelling variants), and its pre-generated audio (see *Word audio*).
+- Shows the word: meaning, origin, 3 synonyms, up to 2 antonyms (tap to hear, spoken by the device's text-to-speech), IPA, word forms (tense, plural/singular, spelling variants), and its pre-generated audio (see *Word audio*).
 - User records a **1-minute spoken clip** (at least 10 s) using today's word plus **up to 2 extra review words** (3 keywords max).
 - Extra words are past words picked by spaced repetition: a word enters review 2 days after its session; each time it is used its interval doubles (max 60 days), and if it is skipped it comes back the next day. The 2 most overdue words are picked.
 - Recording before the deadline is what counts. If the phone is offline, the clip is saved and scored when the network is back; the streak is not affected by the wait.
@@ -65,7 +65,7 @@ One Gemini call per evening receives the evening clip (and the morning alarm sen
 - Kotlin + Jetpack Compose, native Android only, installed as a personal APK.
 - Target device: Moto Edge 70 Fusion (8 GB RAM, 128 GB storage). The Indian model uses a Snapdragon 7s Gen 4 and the global model a Snapdragon 7s Gen 3.
 - Platform `SQLiteDatabase`: bundled read-only `words.db`, plus `progress.db` for days, pre-picked words, sessions, scores, streaks and the review schedule.
-- Word data: dataset built once from Wiktionary, WordNet and a word-frequency list, then bundled.
+- Word data: dataset built once from Wiktionary, WordNet and a word-frequency list, then bundled. Each word also has 0–2 reviewed antonyms and a short word family (up to 4 related forms, each with a label, an example sentence and an optional tip); see `dataset/README.md`. `WordRepository` re-copies `words.db` after every app update, so a new dataset reaches phones that have the old copy; `progress.db` is separate and untouched.
 - No bundled or imported ML models. (Parakeet, Whisper, Gemma and sherpa-onnx are removed.)
 - Alarms: `AlarmManager.setAlarmClock`, a full-screen intent activity (`showWhenLocked` / `turnScreenOn`), and a foreground service for ringing and listening.
 - Network jobs: platform JobScheduler with a network constraint (no WorkManager dependency).

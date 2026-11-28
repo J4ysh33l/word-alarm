@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilledTonalButton
@@ -60,6 +61,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSetup: () -> Unit) {
             title = "Setup & permissions",
             detail = "Microphone, lock-screen alarm, battery, offline speech",
             onClick = onOpenSetup,
+        )
+
+        SectionTitle("Learn")
+        val openGlossary = LocalOpenGlossary.current
+        LinkRow(
+            icon = Icons.Filled.Info,
+            title = "Grammar cheat sheet",
+            detail = "Inflections, derivations, tense, stress and more, in one line each",
+            onClick = { openGlossary(null) },
         )
 
         SectionTitle("Testing")
