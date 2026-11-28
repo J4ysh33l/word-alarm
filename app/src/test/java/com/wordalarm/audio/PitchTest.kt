@@ -33,6 +33,14 @@ class PitchTest {
         voiced.forEach { assertEquals(160.0, it.toDouble(), 6.0) }
     }
 
+    @Test fun rumbleIsNotReadAsTheTopPitch() {
+        // Breath or handling rumble: correlation just falls off from the shortest lag, which used to count as a peak (400 Hz).
+        val rnd = java.util.Random(1)
+        var v = 0.0
+        val rumble = FloatArray(rate * 2) { v = 0.995 * v + 0.01 * rnd.nextGaussian(); v.toFloat() }
+        assertTrue(Pitch.contour(rumble, rate).none { it > 390f })
+    }
+
     @Test fun silenceIsUnvoiced() {
         assertTrue(Pitch.contour(FloatArray(rate * 2), rate).all { it == 0f })
     }

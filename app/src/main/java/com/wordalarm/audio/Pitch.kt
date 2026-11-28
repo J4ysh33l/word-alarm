@@ -55,15 +55,14 @@ object Pitch {
             }
             corr[lag] = if (xx > 0 && yy > 0) xy / sqrt(xx * yy) else 0.0
         }
-        val best = (minLag..maxLag).maxBy { corr[it] }
+        // Only real peaks inside the range count: a slope at the edge is rumble, not a pitch at 60 or 400 Hz.
+        val peaks = (minLag + 1 until maxLag).filter { corr[it] >= corr[it - 1] && corr[it] >= corr[it + 1] }
+        val best = peaks.maxByOrNull { corr[it] } ?: return 0f
         if (corr[best] < 0.6) return 0f // not periodic: unvoiced
-        // Take the shortest lag that is nearly as good, to avoid picking an octave too low.
-        val lag = (minLag..best).first { corr[it] >= 0.9 * corr[best] && isPeak(corr, it, minLag, maxLag) }
+        // Take the shortest peak that is nearly as good, to avoid picking an octave too low.
+        val lag = peaks.first { corr[it] >= 0.9 * corr[best] }
         return (rate.toDouble() / lag).toFloat()
     }
-
-    private fun isPeak(c: DoubleArray, i: Int, lo: Int, hi: Int) =
-        (i == lo || c[i] >= c[i - 1]) && (i == hi || c[i] >= c[i + 1])
 
     /** A contour cleaned for drawing, and the range to draw it in. */
     /**
