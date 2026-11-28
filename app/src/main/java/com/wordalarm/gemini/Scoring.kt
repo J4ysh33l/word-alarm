@@ -56,7 +56,15 @@ object Scoring {
             appendLine("- usage 0-$USAGE_MAX: correct, natural use of each keyword, and grammar of the whole clip.")
             appendLine("- fluency 0-$FLUENCY_MAX: pace, pauses, filler words, pronunciation of the keywords, intonation.")
             appendLine("- confidence 0-$CONFIDENCE_MAX: volume, steadiness, hesitation.")
-            appendLine("Give short, specific feedback for: ${FEEDBACK_KEYS.joinToString()}. In 'phrasings', suggest better ways to say 1-3 of the sentences.")
+            appendLine("Write feedback for each of: ${FEEDBACK_KEYS.joinToString()}.")
+            appendLine("For every topic, give the same depth: (1) what you observed, quoting the exact words or moments from the clip;")
+            appendLine("(2) why it matters for a listener; (3) one or two concrete drills or habits to improve it before the next session.")
+            appendLine("- fluency: speaking rate, where pauses fell (mid-phrase vs between ideas), filler words with a count, restarts.")
+            appendLine("- confidence: volume and steadiness over the minute, trailing-off endings, hedging words, rushed passages.")
+            appendLine("- accent: name specific sounds or words that were unclear or non-standard, how they sounded, and how to place the mouth or stress the syllable instead. Intelligibility is the goal, not a native accent.")
+            appendLine("- clarity: articulation, mumbled words, word endings dropped.")
+            appendLine("- consistency: whether quality held from start to end of the clip.")
+            appendLine("- phrasings: rewrite 2-3 of the speaker's own sentences more naturally, showing original -> improved.")
             if (alarm != null) {
                 appendLine("Audio 2 is a single sentence said just after waking up. Give brief feedback on it in alarm_feedback (no score).")
             }

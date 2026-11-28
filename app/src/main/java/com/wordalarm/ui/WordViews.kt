@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
@@ -49,11 +51,29 @@ fun WordHero(w: Word, onPlay: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 fun WordDetails(w: Word) {
     val c = MaterialTheme.colorScheme
+    val speak = rememberSpeaker()
     Group {
         Text("“${w.example}”", style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
-        if (w.synonyms.isNotEmpty()) Labeled("Synonyms") {
+        if (w.synonyms.isNotEmpty()) Labeled("Synonyms · tap to hear") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                w.synonyms.forEach { Pill(it, c.secondaryContainer, c.onSecondaryContainer) }
+                w.synonyms.forEach { syn ->
+                    androidx.compose.material3.Surface(
+                        onClick = { speak(syn) },
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = c.secondaryContainer,
+                        contentColor = c.onSecondaryContainer,
+                        modifier = Modifier.heightIn(min = 40.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            androidx.compose.material3.Icon(AppIcons.Speaker, "Hear $syn", Modifier.size(18.dp))
+                            Text(syn, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
             }
         }
         if (w.forms.isNotEmpty()) Labeled("Forms") { Text(w.forms.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium) }

@@ -159,6 +159,7 @@ class SessionRepository(context: Context) {
             db.delete("sessions", null, null)
             db.delete("reviews", null, null)
             db.delete("breaks", null, null)
+            db.delete("reports", null, null)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

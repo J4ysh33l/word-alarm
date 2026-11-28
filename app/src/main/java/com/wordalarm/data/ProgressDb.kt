@@ -8,11 +8,11 @@ import android.database.sqlite.SQLiteOpenHelper
  * progress.db, the user's own data: words given per day, the upcoming-word queue, evening
  * sessions with scores, the review schedule and emergency dismisses. One shared instance.
  */
-class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(context, "progress.db", null, 3) {
+class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(context, "progress.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE daily (day TEXT PRIMARY KEY NOT NULL, word TEXT NOT NULL)")
-        onUpgrade(db, 1, 3)
+        onUpgrade(db, 1, 4)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -44,6 +44,10 @@ class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(contex
             )
             db.execSQL("CREATE TABLE reviews (word TEXT PRIMARY KEY NOT NULL, interval INTEGER NOT NULL, due TEXT NOT NULL)")
             db.execSQL("CREATE TABLE breaks (at INTEGER NOT NULL, day TEXT NOT NULL)")
+        }
+        if (oldVersion < 4) {
+            // Weekly coach reports from Gemini, keyed by the last day they cover.
+            db.execSQL("CREATE TABLE reports (until_day TEXT PRIMARY KEY NOT NULL, created INTEGER NOT NULL, model TEXT NOT NULL, json TEXT NOT NULL)")
         }
     }
 

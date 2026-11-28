@@ -36,7 +36,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
@@ -66,7 +70,6 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
         value = withContext(Dispatchers.IO) { SessionRepository(context).get(day) }
     }
     val hasKey by produceState(true) { value = withContext(Dispatchers.IO) { Prefs(context).geminiKey() != null } }
-    val playClip = rememberClipPlayer()
     // While waiting for the background job, look again every few seconds.
     LaunchedEffect(session?.scored) {
         while (session != null && session?.scored == false) {
@@ -128,10 +131,7 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
             )
             if (clipExists) {
-                FilledTonalButton(onClick = { playClip(s.clip) }, Modifier.fillMaxWidth().height(52.dp)) {
-                    Icon(Icons.Filled.PlayArrow, null)
-                    Text("Play my clip", Modifier.padding(start = 8.dp))
-                }
+                ClipPlayer(s.clip, "${s.word} · ${day.format(DateTimeFormatter.ofPattern("d MMM"))}")
             } else {
                 Text("Recording deleted.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             }
@@ -182,53 +182,114 @@ private fun ScoreHero(s: Session) {
         )
     }
     Group(spacing = 16.dp) {
+        Part("Overall (before multipliers)", s.base, 100)
         Part("Usage + grammar", s.usage, Scoring.USAGE_MAX)
         Part("Keywords", s.keywords, 30)
         Part("Fluency", s.fluency, Scoring.FLUENCY_MAX)
         Part("Confidence", s.confidence, Scoring.CONFIDENCE_MAX)
+        BandLegend()
     }
 }
 
 @Composable
 private fun Part(label: String, value: Int?, max: Int) {
     val v = value ?: 0
+    val band = ScoreBand.of(v, max)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text("$v", style = MaterialTheme.typography.headlineSmall)
+            Pill(band.label, band.color().copy(alpha = 0.22f), MaterialTheme.colorScheme.onSurface)
+            Text("  $v", style = MaterialTheme.typography.headlineSmall)
             Text(" / $max", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LinearProgressIndicator(
-            progress = { v.toFloat() / max },
-            modifier = Modifier.fillMaxWidth().height(10.dp),
-            strokeCap = StrokeCap.Round,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
+        BandBar(v.toFloat() / max)
     }
 }
 
+/** Five coloured band segments with a marker at [fraction] of the maximum. */
 @Composable
-private fun Feedback(s: Session) {
-    val c = MaterialTheme.colorScheme
-    SectionTitle("Feedback")
-    Group(spacing = 16.dp) {
-        Scoring.FEEDBACK_KEYS.forEach { k ->
-            s.feedback[k]?.let {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(k.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleSmall, color = c.primary)
-                    Text(it, style = MaterialTheme.typography.bodyMedium)
-                }
+fun BandBar(fraction: Float) {
+    val colors = ScoreBand.entries.map { it.color() }
+    val marker = MaterialTheme.colorScheme.onSurface
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+        val h = 8.dp.toPx()
+        val top = (size.height - h) / 2
+        var start = 0f
+        ScoreBand.entries.forEachIndexed { i, b ->
+            val end = b.upTo * size.width
+            val active = fraction >= b.from
+            drawRoundRect(
+                if (active) colors[i] else track,
+                androidx.compose.ui.geometry.Offset(start + 1.dp.toPx(), top),
+                androidx.compose.ui.geometry.Size(end - start - 2.dp.toPx(), h),
+                androidx.compose.ui.geometry.CornerRadius(h / 2),
+            )
+            start = end
+        }
+        val x = (fraction.coerceIn(0f, 1f) * size.width).coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
+        drawLine(marker, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), 3.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+/** Legend for the bands, as share of each part's maximum. */
+@Composable
+private fun BandLegend() {
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ScoreBand.entries.forEach { b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(10.dp).background(b.color(), androidx.compose.foundation.shape.CircleShape),
+                )
+                Text(
+                    " ${b.label} ${(b.from * 100).toInt()}–${(b.upTo * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
-    s.alarmFeedback?.let {
-        SectionTitle("This morning's alarm sentence")
-        Group { Text(it, style = MaterialTheme.typography.bodyMedium) }
+}
+@Composable
+private fun Feedback(s: Session) {
+    val c = MaterialTheme.colorScheme
+    val clipboard = LocalClipboardManager.current
+    val all = buildString {
+        Scoring.FEEDBACK_KEYS.forEach { k -> s.feedback[k]?.let { appendLine(k.replaceFirstChar(Char::uppercase)); appendLine(it); appendLine() } }
+        s.alarmFeedback?.let { appendLine("This morning's alarm sentence"); appendLine(it); appendLine() }
+        appendLine("Transcript"); append(s.transcript.orEmpty())
     }
-    SectionTitle("Transcript")
-    Group {
-        Text(s.transcript.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-        s.model?.let { Text("Scored by $it", style = MaterialTheme.typography.labelMedium, color = c.outline) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionTitle("Feedback", Modifier.weight(1f))
+        TextButton(onClick = { clipboard.setText(AnnotatedString(all)) }, Modifier.padding(top = 16.dp)) {
+            Icon(AppIcons.Copy, null, Modifier.size(18.dp))
+            Text("Copy all", Modifier.padding(start = 8.dp))
+        }
+    }
+    // Long-press any text to select and copy part of it.
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Group(spacing = 16.dp) {
+                Scoring.FEEDBACK_KEYS.forEach { k ->
+                    s.feedback[k]?.let {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(k.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleSmall, color = c.primary)
+                            Text(it, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            s.alarmFeedback?.let {
+                SectionTitle("This morning's alarm sentence")
+                Group { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
+            SectionTitle("Transcript")
+            Group { Text(s.transcript.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+        }
     }
 }
 

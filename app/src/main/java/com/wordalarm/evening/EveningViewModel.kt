@@ -29,6 +29,10 @@ data class EveningUiState(
     val seconds: Float = 0f,
     val level: Float = 0f,
     val saving: Boolean = false,
+    /** While saving: index into [SAVE_STEPS] of the step in progress. */
+    val saveStep: Int = 0,
+    /** Length of the clip being saved, for the time estimate. */
+    val savedSeconds: Float = 0f,
     val message: String? = null,
     /** Set once the clip is saved: open its result screen. */
     val savedDay: LocalDate? = null,
@@ -36,6 +40,7 @@ data class EveningUiState(
     companion object {
         const val MAX_SECONDS = 60
         const val MIN_SECONDS = 10
+        val SAVE_STEPS = listOf("Analysing pitch", "Compressing audio (Opus)", "Saving the session")
     }
 }
 
@@ -72,7 +77,7 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(recording = false, message = "Too short (%.0f s). Speak for at least %d seconds.".format(seconds, EveningUiState.MIN_SECONDS)) }
                 return@launch
             }
-            _state.update { it.copy(recording = false, saving = true) }
+            _state.update { it.copy(recording = false, saving = true, saveStep = 0, savedSeconds = seconds) }
             try {
                 withContext(Dispatchers.Default) { save(plan, samples) }
                 SyncJob.runNow(getApplication())
@@ -90,12 +95,14 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
         val rate = AudioRecorder.SAMPLE_RATE
         val pitch = Pitch.contour(samples, rate)
         val mono = Pitch.monotone(pitch)
+        _state.update { it.copy(saveStep = 1) }
         val dir = File(app.filesDir, "recordings")
         val ogg = File(dir, "evening-${plan.day}.ogg")
         val pcm = ShortArray(samples.size) { (samples[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
         val clip = if (OpusWriter.write(ogg, pcm, rate)) ogg else File(dir, "evening-${plan.day}.wav").also {
             AudioRecorder.writeWav(it, samples, rate) // this phone can't encode Opus
         }
+        _state.update { it.copy(saveStep = 2) }
         val alarm = AlarmViewModel.alarmClip(app, plan.day)
         SessionRepository(app).saveRecording(plan, clip.path, alarm?.path, pitch, mono)
     }

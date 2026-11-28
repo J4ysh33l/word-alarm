@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun RecordButton(recording: Boolean, level: Float, onClick: () -> Unit, label: String, size: Dp = 104.dp, enabled: Boolean = true) {
     val c = MaterialTheme.colorScheme
-    val lvl = if (recording) level.coerceIn(0f, 1f) else 0f
+    val lvl = if (recording) loudness(level) else 0f
     val halo by animateFloatAsState(1f + lvl * 0.45f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "halo")
     val press by animateFloatAsState(if (recording) 0.92f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "press")
     val tint = if (recording) c.error else c.primary
@@ -51,13 +51,20 @@ fun RecordButton(recording: Boolean, level: Float, onClick: () -> Unit, label: S
     }
 }
 
+/**
+ * Mic peak (0..1, linear) to a 0..1 display value on a -50..0 dB scale. Speech peaks are often
+ * only 0.02-0.3 linear, which drew as flat bars.
+ */
+fun loudness(peak: Float): Float =
+    if (peak <= 0f) 0f else ((20 * kotlin.math.log10(peak) + 50f) / 50f).coerceIn(0f, 1f)
+
 /** Rolling bar waveform of the recent mic levels. */
 @Composable
 fun LevelWave(level: Float, active: Boolean, modifier: Modifier = Modifier, bars: Int = 48) {
     val levels = remember { mutableStateListOf<Float>() }
     LaunchedEffect(level, active) {
         if (!active) return@LaunchedEffect
-        levels.add(level.coerceIn(0f, 1f))
+        levels.add(loudness(level))
         if (levels.size > bars) levels.removeAt(0)
     }
     LaunchedEffect(active) { if (active) levels.clear() }

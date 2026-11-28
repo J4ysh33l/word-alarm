@@ -213,6 +213,15 @@ The shape scale is large and soft: 8, 12, 20, 28 and 36dp. Groups and heroes use
 ### Navigation
 - **Hub:** a collapsing large top app bar with icon actions (chart, gear). Other screens show a back arrow, plus link rows: a 12dp tonal icon tile, two lines of text and a chevron.
 
+### Time Cards (schedule)
+Google Clock-style: one 28dp group per distinct time, holding the time in display-small numerals (tap to change), a day summary ("Mon–Fri"), a switch, and seven 44dp day circles. A filled ink-blue circle means on, an outlined one means off at this time, and a faded letter means the day is set to another time (tap it to move the day here).
+
+### Score Bands
+Every score shows a five-segment band bar with a marker, plus a band pill. Bands are a share of the part's maximum: Poor <25%, Average 25–50%, Training 50–75%, Good 75–87.5%, Elite ≥87.5% (on the 40-point part: 0–10, 10–20, 20–30, 30–35, 35+). Band colours run red → orange → amber → green → ink blue, with lighter tints in dark mode. They are the only hues outside the two accent voices, and they appear only on scores.
+
+### Clip Player
+A 52dp filled play/pause button with a slider timeline and elapsed/total times. While playing, a media session plus a low-importance notification mirror the controls in Android's media panel.
+
 ### Record Button (signature)
 The voice is the signature: a 104dp circle (120dp on the alarm) with a mic glyph. While recording it turns error red and becomes a rounded square with a stop glyph. Behind it a soft halo scales with the mic level on a medium-bouncy spring, and above it a rolling 48-bar level wave fills in ink blue.
 

@@ -70,3 +70,25 @@ fun rememberClipPlayer(): (String) -> Unit {
         }
     }
 }
+
+/** Speaks any short text (a synonym, say) with Android's built-in text-to-speech. Returns the speak function. */
+@Composable
+fun rememberSpeaker(): (String) -> Unit {
+    val context = LocalContext.current
+    val holder = remember { arrayOfNulls<TextToSpeech>(1) }
+    DisposableEffect(Unit) { onDispose { holder[0]?.shutdown() } }
+    return remember {
+        { text: String ->
+            val existing = holder[0]
+            if (existing != null) {
+                existing.speak(text, TextToSpeech.QUEUE_FLUSH, null, text)
+            } else {
+                lateinit var tts: TextToSpeech
+                tts = TextToSpeech(context) { status ->
+                    if (status == TextToSpeech.SUCCESS) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, text)
+                }
+                holder[0] = tts
+            }
+        }
+    }
+}

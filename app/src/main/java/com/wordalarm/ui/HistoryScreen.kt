@@ -58,7 +58,6 @@ private data class History(
 @Composable
 fun HistoryScreen(onBack: () -> Unit, onOpen: (LocalDate) -> Unit) {
     val context = LocalContext.current
-    val playClip = rememberClipPlayer()
     val scope = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
     val history by produceState<History?>(null, reload) {
@@ -106,13 +105,22 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (LocalDate) -> Unit) {
             }
         }
 
+        SpeakerProfileSection(h.sessions)
+        CoachReportSection()
+
         if (h.sessions.size >= 2) {
             SectionTitle("Hear the difference")
             val first = h.sessions.last()
             val latest = h.sessions.first()
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ClipButton("First", first.day, Modifier.weight(1f)) { playClip(first.clip) }
-                ClipButton("Latest", latest.day, Modifier.weight(1f)) { playClip(latest.clip) }
+            Group {
+                listOf("First" to first, "Latest" to latest).forEach { (label, s) ->
+                    Text(
+                        "$label · ${s.word} · ${s.day.format(DateTimeFormatter.ofPattern("d MMM"))}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (java.io.File(s.clip).exists()) ClipPlayer(s.clip, "$label clip · ${s.word}")
+                    else Text("Recording deleted.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                }
             }
         }
 
@@ -153,17 +161,6 @@ private fun Stat(value: String, label: String, container: androidx.compose.ui.gr
         Column(Modifier.padding(20.dp)) {
             Text(value, style = MaterialTheme.typography.displaySmall, maxLines = 1)
             Text(label, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@Composable
-private fun ClipButton(label: String, day: LocalDate, modifier: Modifier, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, modifier = modifier.height(64.dp), shape = MaterialTheme.shapes.large) {
-        Icon(Icons.Filled.PlayArrow, null)
-        Column(Modifier.padding(start = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
-            Text(day.format(DateTimeFormatter.ofPattern("d MMM")), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

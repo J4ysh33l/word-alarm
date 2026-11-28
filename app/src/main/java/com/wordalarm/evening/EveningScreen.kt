@@ -9,7 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -109,10 +115,7 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
                             !micGranted -> Button(onClick = { askMic.launch(Manifest.permission.RECORD_AUDIO) }, Modifier.height(56.dp)) {
                                 Text("Allow microphone")
                             }
-                            state.saving -> {
-                                Text("Saving and analysing pitch…", style = MaterialTheme.typography.bodyLarge)
-                                LinearProgressIndicator(Modifier.fillMaxWidth().height(6.dp))
-                            }
+                            state.saving -> SaveProgress(state.saveStep, state.savedSeconds)
                             else -> {
                                 RecordButton(
                                     recording = state.recording,
@@ -143,3 +146,34 @@ fun EveningScreen(onBack: () -> Unit, onResult: (LocalDate) -> Unit, vm: Evening
 }
 
 
+
+/** Checklist of the save steps with a bar and a rough time estimate. */
+@Composable
+private fun SaveProgress(step: Int, clipSeconds: Float) {
+    val c = MaterialTheme.colorScheme
+    val steps = EveningUiState.SAVE_STEPS
+    // Rough guess, not measured: about 1 s per 20 s of clip, plus encoding.
+    val estimate = (clipSeconds / 20f + 1.5f).toInt().coerceAtLeast(2)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LinearProgressIndicator(
+            progress = { (step + 0.5f) / steps.size },
+            modifier = Modifier.fillMaxWidth().height(8.dp),
+            strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+        steps.forEachIndexed { i, label ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                when {
+                    i < step -> Icon(Icons.Filled.CheckCircle, "Done", tint = c.primary)
+                    i == step -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                    else -> Icon(Icons.Filled.CheckCircle, null, tint = c.outlineVariant)
+                }
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = if (i <= step) c.onSurface else c.onSurfaceVariant)
+            }
+        }
+        Text(
+            "About $estimate s. Your results open when it's done; scoring by Gemini follows online.",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.onSurfaceVariant,
+        )
+    }
+}

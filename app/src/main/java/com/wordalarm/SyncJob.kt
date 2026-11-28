@@ -9,6 +9,7 @@ import android.content.Context
 import android.os.PersistableBundle
 import android.util.Log
 import com.wordalarm.audio.WordAudio
+import com.wordalarm.evening.CoachReports
 import com.wordalarm.evening.ScoringSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,9 +35,12 @@ class SyncJob : JobService() {
                 .getOrElse { ScoringSync.Result.Done(0, listOf(it.toString()), retryLater = true) }
             val audio = runCatching { WordAudio.sync(applicationContext, force) }
                 .getOrElse { WordAudio.SyncResult.Failed(listOf(it.toString()), retryLater = true) }
-            Log.i(TAG, "Scoring: $scoring; word audio: $audio")
+            val report = runCatching { CoachReports.run(applicationContext, force = false) }
+                .getOrElse { CoachReports.Result.Failed(listOf(it.toString()), retryLater = true) }
+            Log.i(TAG, "Scoring: $scoring; word audio: $audio; coach report: $report")
             val retry = (scoring is ScoringSync.Result.Done && scoring.retryLater) ||
-                (audio is WordAudio.SyncResult.Failed && audio.retryLater)
+                (audio is WordAudio.SyncResult.Failed && audio.retryLater) ||
+                (report is CoachReports.Result.Failed && report.retryLater)
             jobFinished(params, retry)
         }
         return true

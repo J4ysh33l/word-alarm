@@ -19,6 +19,9 @@ object AppIcons {
             "M19,11h-1.7c0,3 -2.5,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.4 2.7,6.2 6,6.7V21h2v-3.3c3.3,-0.5 6,-3.3 6,-6.7z",
     )
     val Stop = icon("Stop", "M7,7h10v10H7z")
+    val Pause = icon("Pause", "M6.5,5h3.5v14H6.5z M14,5h3.5v14H14z")
+    val Speaker = icon("Speaker", "M4,9v6h4l5,4V5L8,9z M15.5,8.2c1.1,0.9 1.8,2.3 1.8,3.8s-0.7,2.9 -1.8,3.8l-1.1,-1.2c0.8,-0.6 1.3,-1.6 1.3,-2.6s-0.5,-2 -1.3,-2.6z")
+    val Copy = icon("Copy", "M9,3h10v14H9z M11,5v10h6V5z M5,7h2v12h8v2H5z")
     val Alarm = icon(
         "Alarm",
         "M12,5a8,8 0 1,1 0,16a8,8 0 1,1 0,-16zM12,6.9a6.1,6.1 0 1,0 0,12.2a6.1,6.1 0 1,0 0,-12.2z" +

@@ -10,6 +10,8 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
@@ -83,6 +85,7 @@ private fun GeminiKeySection(prefs: Prefs) {
     val hasKey by prefs.hasGeminiKey.collectAsState(initial = false)
     var input by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
 
     SectionTitle("Gemini")
     Group {
@@ -128,23 +131,39 @@ private fun GeminiKeySection(prefs: Prefs) {
     }
     FilledTonalButton(
         onClick = {
-            status = "Testing…"
+            busy = true
+            status = "Testing the key… a thinking model can take up to a minute."
             scope.launch {
-                status = withContext(Dispatchers.IO) { testKey(prefs) }
+                status = withContext(Dispatchers.IO) { runCatching { testKey(prefs) }.getOrElse { "Failed: ${it.message}" } }
+                busy = false
             }
         },
-        enabled = hasKey,
+        enabled = hasKey && !busy,
         modifier = Modifier.fillMaxWidth().height(52.dp),
     ) { Text("Test key") }
     FilledTonalButton(
         onClick = {
-            SyncJob.runNow(context, forceAudio = true)
-            status = "Making word audio for the next ${WordAudio.BATCH} words in the background (needs a network)."
+            busy = true
+            status = "Making audio for the next ${WordAudio.BATCH} words… this takes about a minute."
+            scope.launch {
+                // Run here, not in the background job, so the result shows on screen.
+                status = withContext(Dispatchers.IO) {
+                    when (val r = runCatching { WordAudio.sync(context, force = true) }
+                        .getOrElse { WordAudio.SyncResult.Failed(listOf(it.toString()), true) }) {
+                        is WordAudio.SyncResult.Made -> "Done. ${r.model} made audio for: ${r.words.joinToString()}."
+                        WordAudio.SyncResult.NotNeeded -> "All ${WordAudio.BATCH} upcoming words already have audio."
+                        WordAudio.SyncResult.NoKey -> "Couldn't read the saved key. Save it again."
+                        is WordAudio.SyncResult.Failed -> "Failed:\n" + r.errors.joinToString("\n")
+                    }
+                }
+                busy = false
+            }
         },
-        enabled = hasKey,
+        enabled = hasKey && !busy,
         modifier = Modifier.fillMaxWidth().height(52.dp),
     ) { Text("Make word audio now") }
-    status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    status?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
     }
 }
 

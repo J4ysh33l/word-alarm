@@ -53,6 +53,35 @@ object Pitch {
     private fun isPeak(c: DoubleArray, i: Int, lo: Int, hi: Int) =
         (i == lo || c[i] >= c[i - 1]) && (i == hi || c[i] >= c[i + 1])
 
+    /** A contour cleaned for drawing, and the range to draw it in. */
+    data class Display(val contour: FloatArray, val lowHz: Float, val highHz: Float, val medianHz: Float)
+
+    /**
+     * Cleans [contour] for display: a 5-point median filter over voiced points drops octave
+     * jumps and stray detections, and the range is the 5th-95th percentile (at least half an
+     * octave wide), so one outlier no longer squashes the rest of the line. Null if too little voice.
+     */
+    fun display(contour: FloatArray): Display? {
+        val smooth = FloatArray(contour.size) { i ->
+            if (contour[i] <= 0f) 0f
+            else {
+                val w = (maxOf(0, i - 2)..minOf(contour.size - 1, i + 2)).map { contour[it] }.filter { it > 0f }.sorted()
+                if (w.size < 3) 0f else w[w.size / 2]
+            }
+        }
+        val voiced = smooth.filter { it > 0f }.sorted()
+        if (voiced.size < 5) return null
+        fun pct(p: Double) = voiced[((voiced.size - 1) * p).toInt()]
+        val med = pct(0.5)
+        var lo = pct(0.05)
+        var hi = pct(0.95)
+        if (hi / lo < 1.41f) { // widen around the median to at least half an octave
+            lo = med / 1.19f
+            hi = med * 1.19f
+        }
+        return Display(smooth, lo, hi, med)
+    }
+
     /**
      * Monotone stretches as (start sec, end sec): runs of at least [minSec] one-second blocks
      * that are mostly voiced and whose pitch varies less than [maxSemitones] (standard deviation).
