@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.wordalarm.Screen
 import com.wordalarm.alarm.AlarmScheduler
+import com.wordalarm.data.AlarmReview
 import com.wordalarm.data.Session
 import com.wordalarm.data.SessionDay
 import com.wordalarm.data.SessionRepository
@@ -42,7 +43,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Date
 
-private data class HomeData(val day: LocalDate, val word: Word, val session: Session?, val streak: Int, val points: Int)
+private data class HomeData(val day: LocalDate, val word: Word, val session: Session?, val alarm: AlarmReview?, val streak: Int, val points: Int)
 
 @Composable
 fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) {
@@ -54,7 +55,7 @@ fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) 
             runCatching {
                 val repo = SessionRepository(context)
                 val day = SessionDay.of(LocalDateTime.now())
-                HomeData(day, repo.plan(day).word, repo.get(day), repo.streak(day), repo.totalPoints())
+                HomeData(day, repo.plan(day).word, repo.get(day), repo.alarmReview(day), repo.streak(day), repo.totalPoints())
             }
         }
     }
@@ -84,6 +85,7 @@ fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) 
                     Pill("${d.points} points", c.surfaceContainerHigh, c.onSurface, Icons.Filled.Star)
                 }
                 WordHero(d.word, player)
+                d.alarm?.let { AlarmReviewCard(it) }
 
                 if (d.session == null) {
                     Button(
@@ -123,7 +125,7 @@ fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) 
                 ?: "No alarm set",
             detail = when {
                 next == null -> "Turn on alarm days in Settings."
-                d != null -> "Say a sentence with “${d.word.word}” to stop it."
+                d != null -> "Say a sentence with “${d.word.word}” to stop it. Gemini reviews it later."
                 else -> "Next alarm"
             },
             onClick = { onNavigate(Screen.SETTINGS) },
@@ -164,3 +166,23 @@ fun timeLeft(day: LocalDate): String {
     return "Due by 2 a.m. · " + (if (h > 0) "$h h $m min left" else "$m min left")
 }
 
+/** This morning's alarm sentence: Gemini's score, points and feedback, or that it's still waiting. */
+@Composable
+private fun AlarmReviewCard(r: AlarmReview) {
+    val c = MaterialTheme.colorScheme
+    Group(spacing = 6.dp) {
+        Text("This morning's sentence · ${r.word}", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+        when {
+            r.scored -> {
+                Text(
+                    "${r.score} / ${com.wordalarm.gemini.AlarmScoring.MAX} × tier ${r.tier} = ${r.total} points",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                r.transcript?.takeIf { it.isNotBlank() }?.let { Text("“$it”", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                r.feedback?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
+            r.error != null -> Text("Review failed: ${r.error}. It retries when you're online.", style = MaterialTheme.typography.bodyMedium, color = c.error)
+            else -> Text("Waiting for Gemini to review it (needs internet).", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}

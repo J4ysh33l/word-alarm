@@ -53,4 +53,26 @@ class PitchTest {
         val lively = Pitch.monotone(Pitch.contour(tone(5.0) { t -> 180 + 60 * sin(2 * PI * t) }, rate))
         assertTrue(lively.isEmpty())
     }
+
+    @Test fun weakFundamentalIsNotReadAnOctaveUp() {
+        // Low male voice on a mic that cuts lows: the 2nd harmonic dominates. Used to read as 240 Hz.
+        var phase = 0.0
+        val x = FloatArray(rate * 2) {
+            phase += 2 * PI * 120 / rate
+            (0.05 * sin(phase) + 0.5 * sin(2 * phase) + 0.05 * sin(3 * phase)).toFloat()
+        }
+        val voiced = Pitch.contour(x, rate).filter { it > 0 }
+        assertTrue(voiced.size > 15)
+        voiced.forEach { assertEquals(120.0, it.toDouble(), 6.0) }
+    }
+
+    @Test fun briefOctaveJumpsAreDropped() {
+        // 125 Hz speech with a 0.4 s run tracked at 2-3x: those points go, real rises stay.
+        val c = FloatArray(60) { 125f + (it % 10) }
+        for (i in 20 until 24) c[i] = 250f
+        c[40] = 348f
+        val out = Pitch.dropJumps(c)
+        assertTrue((20 until 24).all { out[it] == 0f } && out[40] == 0f)
+        assertEquals(59 - 5 + 1, out.count { it > 0f })
+    }
 }

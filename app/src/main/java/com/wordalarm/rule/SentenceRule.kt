@@ -6,8 +6,6 @@ package com.wordalarm.rule
  * A sentence passes when it has at least [MIN_WORDS] words and one of them is
  * the keyword or a regular inflection of it (-s/-es, -ed/-d, -ing, y -> ies/ied,
  * silent-e drop, final consonant doubling, possessive 's). Case is ignored.
- * A near-miss also counts (the speech recognizer mangles rare words: "impassive" ->
- * "ambassive"): up to one wrong letter in three, for keywords of 5+ letters.
  *
  * Pure Kotlin with no Android dependencies, so it runs in JVM unit tests.
  */
@@ -33,10 +31,7 @@ object SentenceRule {
     fun check(sentence: String, keyword: String, extraForms: Collection<String> = emptyList()): Result {
         val words = tokenize(sentence)
         val forms = inflections(keyword).let { if (it.isEmpty()) it else it + extraForms.map { f -> f.lowercase() } }
-        val slack = keyword.trim().length.let { if (it < 5) 0 else it / 3 }
-        val found = forms.isNotEmpty() && words.any { w ->
-            stripPossessive(w).let { it in forms || (slack > 0 && forms.any { f -> editDistance(it, f) <= slack }) }
-        }
+        val found = forms.isNotEmpty() && words.any { stripPossessive(it) in forms }
         return Result(
             passed = found && words.size >= MIN_WORDS,
             wordCount = words.size,
@@ -92,17 +87,4 @@ object SentenceRule {
     }
 
     private fun isVowel(c: Char) = c in "aeiou"
-
-    /** Levenshtein distance: insertions, deletions and substitutions each cost 1. */
-    fun editDistance(a: String, b: String): Int {
-        var prev = IntArray(b.length + 1) { it }
-        for (i in 1..a.length) {
-            val cur = IntArray(b.length + 1).also { it[0] = i }
-            for (j in 1..b.length) {
-                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
-            }
-            prev = cur
-        }
-        return prev[b.length]
-    }
 }

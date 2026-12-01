@@ -105,18 +105,4 @@ class SentenceRuleTest {
         val forms = SentenceRule.inflections("carry")
         assertTrue(forms.containsAll(listOf("carry", "carries", "carried", "carrying")))
     }
-
-    @Test fun nearMissFromRecognizerPasses() = passes("there are some characters so ambassive about emotion", "impassive")
-
-    @Test fun nearMissOfInflectionPasses() = passes("They lingerred at the door for a while", "linger")
-
-    @Test fun tooFarFromKeywordFails() = fails("character so n password and they don't even know", "impassive")
-
-    @Test fun shortKeywordsNeedExactMatch() = fails("The wife was riding along the old road", "rife")
-
-    @Test fun editDistanceCounts() {
-        assertEquals(2, SentenceRule.editDistance("ambassive", "impassive"))
-        assertEquals(0, SentenceRule.editDistance("same", "same"))
-        assertEquals(3, SentenceRule.editDistance("", "abc"))
-    }
 }

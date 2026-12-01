@@ -10,11 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
@@ -33,9 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,13 +50,12 @@ import com.wordalarm.ui.Group
 import com.wordalarm.ui.LevelWave
 import com.wordalarm.ui.Notice
 import com.wordalarm.ui.RecordButton
-import com.wordalarm.ui.SectionTitle
 import java.text.DateFormat
 import java.util.Date
 
 /**
- * Lock-screen alarm UI. It closes only when the sentence check passes, the
- * typed fallback passes, or the user confirms an emergency dismiss.
+ * Lock-screen alarm UI. It closes once a sentence is recorded, or the user confirms
+ * an emergency dismiss.
  */
 class AlarmActivity : ComponentActivity() {
     private val vm: AlarmViewModel by viewModels()
@@ -88,7 +81,6 @@ class AlarmActivity : ComponentActivity() {
                         PackageManager.PERMISSION_GRANTED,
                     onRecord = vm::startRecording,
                     onStop = vm::stopRecording,
-                    onSubmitTyped = vm::submitTyped,
                     onEmergency = vm::emergencyDismiss,
                 )
             }
@@ -117,12 +109,9 @@ private fun AlarmScreen(
     micGranted: Boolean,
     onRecord: () -> Unit,
     onStop: () -> Unit,
-    onSubmitTyped: (String) -> String?,
     onEmergency: () -> Unit,
 ) {
     var showConfirm by remember { mutableStateOf(false) }
-    var typed by remember { mutableStateOf("") }
-    var typedError by remember { mutableStateOf<String?>(null) }
     val c = MaterialTheme.colorScheme
 
     Surface(Modifier.fillMaxSize(), color = c.surface) {
@@ -149,83 +138,36 @@ private fun AlarmScreen(
                 )
                 Text(state.meaning, style = MaterialTheme.typography.bodyLarge, color = c.onTertiaryContainer)
                 Text(
-                    "At least 6 words, with the word or one of its forms.",
+                    "Recording stops the alarm. Gemini reviews your sentence later and adds points to today.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onTertiaryContainer,
                 )
             }
-            if (state.recognizerStatus.isNotEmpty()) {
-                Text(state.recognizerStatus, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            }
-
-            if (!state.noRecognizer) {
-                Column(
-                    Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    when {
-                        !micGranted -> Notice("Microphone permission is missing. Open the app and finish setup.")
-                        state.transcribing -> {
-                            Text("Checking your sentence…", style = MaterialTheme.typography.titleMedium)
-                            LinearProgressIndicator(Modifier.fillMaxWidth().height(6.dp))
-                        }
-                        else -> {
-                            LevelWave(state.level, state.recording)
-                            RecordButton(
-                                recording = state.recording,
-                                level = state.level,
-                                onClick = if (state.recording) onStop else onRecord,
-                                label = if (state.recording) "Done speaking" else "Speak",
-                                size = 120.dp,
-                            )
-                            Text(
-                                when {
-                                    state.recording -> "Listening… %.0f / %d s. Tap when done."
-                                        .format(state.recordSeconds, AlarmUiState.MAX_RECORD_SECONDS)
-                                    state.failedAttempts == 0 -> "Tap and speak"
-                                    else -> "Tap to try again"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                    }
-                    // One dot per allowed spoken attempt; filled = used.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        repeat(AlarmUiState.MAX_SPOKEN_ATTEMPTS) { i ->
-                            Box(Modifier.size(10.dp).background(if (i < state.failedAttempts) c.error else c.outlineVariant, CircleShape))
-                        }
-                        Text(
-                            "${state.failedAttempts} of ${AlarmUiState.MAX_SPOKEN_ATTEMPTS} tries used",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = c.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            state.lastTranscript?.let {
-                Group {
-                    Text("Heard", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
-                    Text("“$it”", style = MaterialTheme.typography.titleMedium)
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!micGranted) {
+                    Notice("Microphone permission is missing. Open the app and finish setup.")
+                } else {
+                    LevelWave(state.level, state.recording)
+                    RecordButton(
+                        recording = state.recording,
+                        level = state.level,
+                        onClick = if (state.recording) onStop else onRecord,
+                        label = if (state.recording) "Done speaking" else "Speak",
+                        size = 120.dp,
+                    )
+                    Text(
+                        if (state.recording) "Listening… %.0f / %d s. Tap when done."
+                            .format(state.recordSeconds, AlarmUiState.MAX_RECORD_SECONDS)
+                        else "Tap and speak",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
             state.lastMessage?.let { Notice(it) }
-
-            if (state.typingAllowed) {
-                SectionTitle("Type your sentence instead")
-                OutlinedTextField(
-                    value = typed,
-                    onValueChange = { typed = it; typedError = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    shape = MaterialTheme.shapes.medium,
-                )
-                Button(onClick = { typedError = onSubmitTyped(typed) }, Modifier.fillMaxWidth().height(56.dp)) {
-                    Text("Check sentence")
-                }
-                typedError?.let { Notice(it) }
-            }
 
             Spacer(Modifier.height(24.dp))
             TextButton(

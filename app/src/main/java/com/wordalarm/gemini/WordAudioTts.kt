@@ -13,9 +13,8 @@ object WordAudioTts {
 
     data class Clips(val rate: Int, val clips: List<ShortArray>)
 
-    // TTS models want a short style cue then the text; longer instructions make some reply in text (HTTP 400).
-    fun request(word: String, sentence: String): JSONObject =
-        speech("Say slowly and clearly, in a neutral accent: $word. ... $sentence", VOICE)
+    // Text only: any style cue ("Say slowly…:") was sometimes read aloud, and long ones made models reply in text (HTTP 400).
+    fun request(word: String, sentence: String): JSONObject = speech("$word. ... $sentence", VOICE)
 
     /** A TTS request: [cueAndText] is a short style cue, a colon, then the text to read. */
     fun speech(cueAndText: String, voice: String): JSONObject =

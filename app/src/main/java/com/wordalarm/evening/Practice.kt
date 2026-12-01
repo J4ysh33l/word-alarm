@@ -46,7 +46,7 @@ object Practice {
         val clip = File("$base.ogg").takeIf { OpusWriter.write(it, pcm, rate) }
             ?: File("$base.wav").also { AudioRecorder.writeWav(it, samples, rate) } // phone can't encode Opus
         val audio = (if (clip.name.endsWith(".wav")) "audio/wav" else "audio/ogg") to Base64.getEncoder().encodeToString(clip.readBytes())
-        val request = Scoring.request(listOf(s.word) + s.reviews, audio, null)
+        val request = Scoring.request(listOf(s.word) + s.reviews, audio)
         return when (val r = ApiLog.client(context, key, "practice").generate(GeminiModels.SCORING, request, Scoring::parse)) {
             is GeminiOutcome.Ok -> { File("$base.json").writeText(toJson(r.model, r.value).toString()); null }
             is GeminiOutcome.Failed -> { clip.delete(); r.errors.joinToString("\n") }
@@ -64,7 +64,6 @@ object Practice {
             transcript = o.getString("transcript"),
             usage = o.getInt("usage"), fluency = o.getInt("fluency"), confidence = o.getInt("confidence"),
             feedback = fb.keys().asSequence().associateWith { fb.getString(it) },
-            alarmFeedback = null,
         )
     }
 }

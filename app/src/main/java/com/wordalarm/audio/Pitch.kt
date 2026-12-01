@@ -1,5 +1,6 @@
 package com.wordalarm.audio
 
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.sqrt
 
@@ -24,11 +25,30 @@ object Pitch {
         val rms = DoubleArray(n) { i -> if (i * hop + frame > x.size) 0.0 else rms(x, i * hop, frame) }
         // The mic has no auto gain, so speech level varies a lot by phone: gate relative to this clip's loud frames.
         val gate = maxOf(MIN_RMS, 0.1 * (rms.sorted().getOrNull((n * 0.95).toInt()) ?: 0.0))
-        return FloatArray(n) { i ->
-            val start = i * hop
-            if (start + frame + maxLag > x.size || rms[i] < gate) 0f else pitchAt(x, start, frame, minLag, maxLag, r)
+        return dropJumps(
+            FloatArray(n) { i ->
+                val start = i * hop
+                if (start + frame + maxLag > x.size || rms[i] < gate) 0f else pitchAt(x, start, frame, minLag, maxLag, r)
+            },
+        )
+    }
+
+    /**
+     * Unvoices points more than [maxSemitones] from the median of voiced points within [windowSec]
+     * either side. Speech glides; a point an octave off its neighbourhood is a tracking error.
+     */
+    fun dropJumps(contour: FloatArray, maxSemitones: Double = 9.0, windowSec: Double = 1.0): FloatArray {
+        val w = (windowSec * POINTS_PER_SEC).toInt()
+        return FloatArray(contour.size) { i ->
+            val v = contour[i]
+            if (v <= 0f) return@FloatArray 0f
+            val near = (maxOf(0, i - w)..minOf(contour.size - 1, i + w)).map { contour[it] }.filter { it > 0f }.sorted()
+            val med = near[near.size / 2]
+            if (abs(12 * ln(v.toDouble() / med) / ln(2.0)) > maxSemitones) 0f else v
         }
     }
+
+    private const val OCTAVE_COST = 0.01
 
     /** Below this a frame is silence on any phone. */
     private const val MIN_RMS = 0.0005
@@ -57,10 +77,10 @@ object Pitch {
         }
         // Only real peaks inside the range count: a slope at the edge is rumble, not a pitch at 60 or 400 Hz.
         val peaks = (minLag + 1 until maxLag).filter { corr[it] >= corr[it - 1] && corr[it] >= corr[it + 1] }
-        val best = peaks.maxByOrNull { corr[it] } ?: return 0f
-        if (corr[best] < 0.6) return 0f // not periodic: unvoiced
-        // Take the shortest peak that is nearly as good, to avoid picking an octave too low.
-        val lag = peaks.first { corr[it] >= 0.9 * corr[best] }
+        if ((peaks.maxOfOrNull { corr[it] } ?: return 0f) < 0.6) return 0f // not periodic: unvoiced
+        // Strongest peak, with Praat's small octave cost favouring shorter lags (higher pitch) between near-ties.
+        // The old "shortest peak within 90%" rule took vowel resonances at 1/2 or 1/3 of the period: 2-3x the real pitch.
+        val lag = peaks.maxBy { corr[it] - OCTAVE_COST * ln(it.toDouble() / minLag) / ln(2.0) }
         return (rate.toDouble() / lag).toFloat()
     }
 

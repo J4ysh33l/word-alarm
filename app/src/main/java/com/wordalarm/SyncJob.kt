@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
- * Network work, run when online: scores unscored evening clips, and keeps audio ready for the
+ * Network work, run when online: reviews alarm sentences and scores evening clips, and keeps audio ready for the
  * upcoming words (it only calls TTS when audio runs low, so about once a week). Runs daily, and
  * right away after a recording or a key change. Platform JobScheduler instead of WorkManager:
  * same constraints, no extra dependency.

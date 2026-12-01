@@ -40,10 +40,10 @@ class WordAudioTtsTest {
         assertNull(WordAudioTts.parse(response(ShortArray(100))))
     }
 
-    @Test fun styleCueStaysShort() {
-        // Long cues are read aloud by TTS models; keep the word-audio cue short.
-        val text = WordAudioTts.request("impassive", "He stayed impassive.").getJSONArray("contents").toString()
-        assertFalse("Read this" in text)
-        assertTrue("Say slowly and clearly, in a neutral accent: impassive." in text)
+    @Test fun sendsOnlyTheTextToSpeak() {
+        // Any instruction in the text can be read aloud by TTS models, so there is none.
+        val text = WordAudioTts.request("impassive", "He stayed impassive.").getJSONArray("contents")
+            .getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text")
+        assertEquals("impassive. ... He stayed impassive.", text)
     }
 }

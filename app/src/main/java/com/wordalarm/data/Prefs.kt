@@ -58,14 +58,6 @@ class Prefs(context: Context) {
         store.edit { if (sealed == null) it.remove(GEMINI_KEY_SEALED) else it[GEMINI_KEY_SEALED] = sealed }
     }
 
-    /** Failed spoken attempts for the alarm ringing on [day], kept across process death. */
-    suspend fun alarmAttempts(day: LocalDate): Int =
-        store.data.first().let { if (it[ATTEMPTS_DAY] == day.toString()) it[ATTEMPTS] ?: 0 else 0 }
-
-    suspend fun setAlarmAttempts(day: LocalDate, count: Int) {
-        store.edit { it[ATTEMPTS_DAY] = day.toString(); it[ATTEMPTS] = count }
-    }
-
     /** The user's alarm volume from before ringing, so it can be restored even after a crash. */
     suspend fun savedAlarmVolume(): Int? = store.data.first()[SAVED_VOLUME]
 
@@ -79,8 +71,6 @@ class Prefs(context: Context) {
         val OLD_ALARM_HOUR = intPreferencesKey("alarm_hour")
         val OLD_ALARM_MINUTE = intPreferencesKey("alarm_minute")
         val GEMINI_KEY_SEALED = stringPreferencesKey("gemini_key_sealed")
-        val ATTEMPTS_DAY = stringPreferencesKey("alarm_attempts_day")
-        val ATTEMPTS = intPreferencesKey("alarm_attempts")
         val SAVED_VOLUME = intPreferencesKey("saved_alarm_volume")
         val THEME = stringPreferencesKey("theme")
         val PERFECT_VOICE = stringPreferencesKey("perfect_voice")

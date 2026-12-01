@@ -2,6 +2,7 @@ package com.wordalarm.audio
 
 import android.content.Context
 import com.wordalarm.data.Prefs
+import com.wordalarm.data.SessionDay
 import com.wordalarm.data.WordRepository
 import com.wordalarm.gemini.GeminiClient
 import com.wordalarm.gemini.GeminiModels
@@ -9,6 +10,7 @@ import com.wordalarm.gemini.GeminiOutcome
 import com.wordalarm.gemini.WordAudioTts
 import com.wordalarm.speech.AudioRecorder
 import java.io.File
+import java.time.LocalDateTime
 
 /** Pre-generated pronunciation audio for words: word, short pause, example sentence. */
 object WordAudio {
@@ -16,6 +18,8 @@ object WordAudio {
     const val BATCH = 7
     /** Make a new batch when fewer than this many upcoming words have audio. */
     private const val LOW_WATER = 2
+    /** Clips made from here (commit 63e0f31) to the text-only prompt may have the style cue read aloud. */
+    private const val CUE_PROMPT_SINCE_MS = 1_795_855_676_000L
 
     private fun dir(context: Context) = File(context.filesDir, "word-audio")
 
@@ -33,15 +37,18 @@ object WordAudio {
     }
 
     /**
-     * Tops up the upcoming-word queue and, if it is running low on audio (or [force]), makes audio
-     * for every upcoming word that lacks it, one TTS call per word. A word that fails is skipped
+     * Tops up the upcoming-word queue and, if today's word or the queue lacks audio (or [force]), makes audio
+     * for every such word that lacks it, one TTS call per word. A word that fails is skipped
      * until the next sync; only a network or key problem stops the rest. Blocking: background thread.
      */
     suspend fun sync(context: Context, force: Boolean = false): SyncResult {
-        val upcoming = WordRepository(context).upcoming(BATCH)
-        val missing = upcoming.filter { find(context, it.word) == null }
-        val ready = upcoming.size - missing.size
-        if (missing.isEmpty() || (!force && ready >= LOW_WATER)) return SyncResult.NotNeeded
+        dropCueClips(context)
+        val repo = WordRepository(context)
+        val today = repo.wordForDay(SessionDay.of(LocalDateTime.now()))
+        val upcoming = repo.upcoming(BATCH)
+        val missing = (listOf(today) + upcoming).distinctBy { it.word }.filter { find(context, it.word) == null }
+        val ready = upcoming.count { find(context, it.word) != null }
+        if (missing.isEmpty() || (!force && ready >= LOW_WATER && find(context, today.word) != null)) return SyncResult.NotNeeded
         val key = Prefs(context).geminiKey() ?: return SyncResult.NoKey
 
         val client = com.wordalarm.data.ApiLog.client(context, key, "word audio")
@@ -60,6 +67,15 @@ object WordAudio {
         }
         // No retry loop: a word that failed waits for the next daily sync instead of burning tokens again now.
         return if (made.isNotEmpty()) SyncResult.Made(model, made) else SyncResult.Failed(errors, retryLater = false)
+    }
+
+    /** Once: deletes clips made with the spoken style cue, so the next sync remakes them. */
+    private fun dropCueClips(context: Context) {
+        val marker = File(dir(context), ".text-only-prompt")
+        if (marker.exists()) return
+        dir(context).listFiles()?.filter { it.lastModified() >= CUE_PROMPT_SINCE_MS }?.forEach { it.delete() }
+        dir(context).mkdirs()
+        marker.createNewFile()
     }
 
     private fun save(context: Context, word: String, pcm: ShortArray, rate: Int) {

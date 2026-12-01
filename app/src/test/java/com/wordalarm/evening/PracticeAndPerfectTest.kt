@@ -10,7 +10,7 @@ import java.time.LocalDate
 
 class PracticeAndPerfectTest {
     @Test fun practiceResultSurvivesSaving() {
-        val r = ScoringResult("I was impassive.", 30, 14, 7, mapOf("usage" to "(1) What was observed: fine", "accent" to "ok"), null)
+        val r = ScoringResult("I was impassive.", 30, 14, 7, mapOf("usage" to "(1) What was observed: fine", "accent" to "ok"))
         val (model, back) = Practice.fromJson(JSONObject(Practice.toJson("m", r).toString()))
         assertEquals("m", model)
         assertEquals(r, back)

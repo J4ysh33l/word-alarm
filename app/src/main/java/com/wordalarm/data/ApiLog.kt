@@ -23,7 +23,18 @@ data class ApiCall(
 object ApiLog {
     /** A client whose every call (including fallbacks to the next model) is logged under [purpose]. */
     fun client(context: Context, key: String, purpose: String) =
-        GeminiClient(key, onCall = { model, ms, code, body, error -> record(context, purpose, model, ms, code, body, error) })
+        GeminiClient(
+            key,
+            onCall = { model, ms, code, body, error -> record(context, purpose, model, ms, code, body, error) },
+            cooldown = cooldown(context),
+        )
+
+    /** Until when each model is skipped, in SharedPreferences so the background job and the app share it. */
+    private fun cooldown(context: Context) = object : com.wordalarm.gemini.ModelCooldown {
+        val prefs = context.applicationContext.getSharedPreferences("model_cooldown", Context.MODE_PRIVATE)
+        override fun isCooling(model: String) = prefs.getLong(model, 0) > System.currentTimeMillis()
+        override fun cool(model: String, forMs: Long) { prefs.edit().putLong(model, System.currentTimeMillis() + forMs).apply() }
+    }
 
     fun record(context: Context, purpose: String, model: String, ms: Long, http: Int, body: String, error: String?) {
         val t = tokens(body)

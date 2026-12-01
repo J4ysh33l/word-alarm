@@ -7,6 +7,7 @@ import com.wordalarm.data.Session
 import com.wordalarm.data.SessionRepository
 import com.wordalarm.data.Streaks
 import com.wordalarm.data.WordRepository
+import com.wordalarm.gemini.AlarmScoring
 import com.wordalarm.gemini.GeminiClient
 import com.wordalarm.gemini.GeminiModels
 import com.wordalarm.gemini.GeminiOutcome
@@ -17,7 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.Base64
 
-/** Sends unscored evening clips to Gemini, oldest first, and stores the scores. */
+/** Sends unscored alarm sentences and evening clips to Gemini, oldest first, and stores the scores. */
 object ScoringSync {
     private val lock = Mutex() // the job and the "Score now" button must not score the same day twice
 
@@ -29,12 +30,33 @@ object ScoringSync {
 
     suspend fun run(context: Context): Result = lock.withLock {
         val repo = SessionRepository(context)
+        val alarms = repo.unscoredAlarms()
         val pending = repo.unscored()
-        if (pending.isEmpty()) return Result.Nothing
+        if (pending.isEmpty() && alarms.isEmpty()) return Result.Nothing
         val key = Prefs(context).geminiKey() ?: return Result.NoKey
-        val client = com.wordalarm.data.ApiLog.client(context, key, "scoring")
         var scored = 0
         val failed = mutableListOf<String>()
+        val alarmClient = com.wordalarm.data.ApiLog.client(context, key, "alarm review")
+        for (a in alarms) {
+            val clip = File(a.clip).takeIf { it.exists() }
+            if (clip == null) {
+                repo.setAlarmError(a.day, "Recording is missing")
+                continue
+            }
+            val meaning = WordRepository(context).load(a.word)?.meaning
+            when (val r = alarmClient.generate(GeminiModels.SCORING, AlarmScoring.request(a.word, meaning, audio(clip)), AlarmScoring::parse)) {
+                is GeminiOutcome.Ok -> {
+                    repo.applyAlarmScore(a.day, r.model, r.value.transcript, r.value.score, r.value.score * a.tier, r.value.feedback)
+                    scored++
+                }
+                is GeminiOutcome.Failed -> {
+                    val msg = r.errors.lastOrNull() ?: "unknown error"
+                    repo.setAlarmError(a.day, msg)
+                    return Result.Done(scored, failed + "alarm ${a.day}: $msg", r.retryLater)
+                }
+            }
+        }
+        val client = com.wordalarm.data.ApiLog.client(context, key, "scoring")
         for (s in pending) {
             val clip = File(s.clip).takeIf { it.exists() }
             if (clip == null) {
@@ -74,8 +96,7 @@ object ScoringSync {
     }
 
     private fun score(client: GeminiClient, s: Session, clip: File): GeminiOutcome<com.wordalarm.gemini.ScoringResult> {
-        val alarm = s.alarmClip?.let(::File)?.takeIf { it.exists() }
-        val request = Scoring.request(listOf(s.word) + s.reviews, audio(clip), alarm?.let(::audio))
+        val request = Scoring.request(listOf(s.word) + s.reviews, audio(clip))
         return client.generate(GeminiModels.SCORING, request, Scoring::parse)
     }
 

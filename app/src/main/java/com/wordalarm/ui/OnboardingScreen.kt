@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.wordalarm.speech.OnDeviceRecognizer
 
 data class PermissionStatus(
     val mic: Boolean,
@@ -89,7 +88,6 @@ fun OnboardingScreen(onBack: () -> Unit, onOpenSettings: () -> Unit) {
         refresh++
     }
     val pkgUri = Uri.parse("package:${context.packageName}")
-    var speechStatus by remember { mutableStateOf<String?>(null) }
 
     ScreenScaffold(title = "Setup & permissions", onBack = onBack) {
         Text(
@@ -103,7 +101,7 @@ fun OnboardingScreen(onBack: () -> Unit, onOpenSettings: () -> Unit) {
         Row(
             "Microphone and notifications",
             status.mic && status.notifications,
-            "Needed to hear your sentence and show the alarm.",
+            "Needed to record your sentence and show the alarm.",
         ) {
             launcher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
         }
@@ -140,21 +138,9 @@ fun OnboardingScreen(onBack: () -> Unit, onOpenSettings: () -> Unit) {
         Row(
             "Gemini API key",
             hasKey,
-            "Needed for evening scoring and word audio (not for the alarm). It's entered inside this app, in Settings.",
+            "Needed to review your alarm sentence and evening session, and for word audio. It's entered inside this app, in Settings.",
             action = onOpenSettings,
         )
-        }
-
-        SectionTitle("Offline speech")
-        Group {
-            Text(
-                speechStatus ?: "The alarm uses Android's on-device recognizer. Check that your language is downloaded.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            FilledTonalButton(
-                onClick = { OnDeviceRecognizer.checkLanguage(context) { speechStatus = it } },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) { Text("Check / download offline speech") }
         }
 
         OutlinedButton(

@@ -11,8 +11,6 @@ data class ScoringResult(
     val fluency: Int,      // 0..20
     val confidence: Int,   // 0..10
     val feedback: Map<String, String>,
-    /** Feedback on the morning alarm sentence, or null if none was sent. */
-    val alarmFeedback: String?,
 )
 
 object Scoring {
@@ -44,17 +42,17 @@ object Scoring {
                     .put("usage", int(USAGE_MAX))
                     .put("fluency", int(FLUENCY_MAX))
                     .put("confidence", int(CONFIDENCE_MAX))
-                    .put("feedback", feedback)
-                    .put("alarm_feedback", str()),
+                    .put("feedback", feedback),
             )
             .put("required", JSONArray(listOf("transcript", "usage", "fluency", "confidence", "feedback")))
     }
 
     /**
-     * Request for one evening. [evening] and [alarm] are (mime type, base64 audio).
+     * Request for one evening. [evening] is (mime type, base64 audio). The alarm sentence has its own
+     * review (AlarmScoring): an alarm field here got filled in from the evening clip even with no alarm audio.
      * [keywords] are today's word plus review words.
      */
-    fun request(keywords: List<String>, evening: Pair<String, String>, alarm: Pair<String, String>?): JSONObject {
+    fun request(keywords: List<String>, evening: Pair<String, String>): JSONObject {
         val prompt = buildString {
             appendLine("You are an English speaking coach. Audio 1 is a practice clip of up to two minutes.")
             appendLine("The speaker had to use these keywords: ${keywords.joinToString()}.")
@@ -76,13 +74,10 @@ object Scoring {
             appendLine("- clarity: articulation, mumbled words, word endings dropped.")
             appendLine("- consistency: whether quality held from start to end of the clip.")
             appendLine("- phrasings: rewrite 2-3 of the speaker's own sentences more naturally, showing original -> improved.")
-            if (alarm != null) {
-                appendLine("Audio 2 is a single sentence said just after waking up. Give brief feedback on it in alarm_feedback (no score).")
-            }
             append("Be strict but fair; most learners should not get full marks.")
         }
         return JSONObject()
-            .put("contents", GeminiClient.userContent(prompt, listOfNotNull(evening, alarm)))
+            .put("contents", GeminiClient.userContent(prompt, listOf(evening)))
             .put(
                 "generationConfig",
                 JSONObject().put("responseMimeType", "application/json").put("responseSchema", responseSchema),
@@ -117,7 +112,6 @@ object Scoring {
             fluency = fluency,
             confidence = confidence,
             feedback = feedback,
-            alarmFeedback = o.optString("alarm_feedback").trim().ifEmpty { null },
         )
     }
 }
