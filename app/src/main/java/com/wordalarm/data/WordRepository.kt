@@ -135,6 +135,23 @@ class WordRepository(context: Context) {
             )
         }
 
+    /**
+     * Words whose headword, one of its forms (tenses, plurals) or a word-family member starts with
+     * [query]: "embroiled" finds embroil. Exact headword first, then headword prefixes, shortest first.
+     */
+    @Synchronized
+    fun search(query: String, limit: Int = 30): List<Word> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val prefix = likeEscape(q) + "%"
+        val inJson = "%\"form\": \"" + prefix // forms and family are JSON arrays of {"form": ...}
+        return words.rawQuery(
+            "SELECT word FROM words WHERE word LIKE ?1 ESCAPE '\\' OR forms LIKE ?2 ESCAPE '\\' OR family LIKE ?2 ESCAPE '\\' " +
+                "ORDER BY word = ?3 DESC, word LIKE ?1 ESCAPE '\\' DESC, length(word), word LIMIT $limit",
+            arrayOf(prefix, inJson, q),
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }.mapNotNull { load(it) }
+    }
+
     /** Copies the asset to app storage (SQLite can't open assets directly), again after each app update. */
     private fun openWords(): SQLiteDatabase {
         val file = app.getDatabasePath("words.db")
@@ -150,3 +167,6 @@ class WordRepository(context: Context) {
         return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
     }
 }
+
+/** Escapes a user's text for a SQL LIKE pattern with ESCAPE '\', so "%" and "_" match literally. */
+fun likeEscape(s: String): String = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

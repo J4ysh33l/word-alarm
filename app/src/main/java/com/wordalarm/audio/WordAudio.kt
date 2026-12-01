@@ -5,7 +5,6 @@ import com.wordalarm.data.Prefs
 import com.wordalarm.data.SessionDay
 import com.wordalarm.data.WordRepository
 import com.wordalarm.gemini.GeminiClient
-import com.wordalarm.gemini.GeminiModels
 import com.wordalarm.gemini.GeminiOutcome
 import com.wordalarm.gemini.WordAudioTts
 import com.wordalarm.speech.AudioRecorder
@@ -18,8 +17,6 @@ object WordAudio {
     const val BATCH = 7
     /** Make a new batch when fewer than this many upcoming words have audio. */
     private const val LOW_WATER = 2
-    /** Clips made from here (commit 63e0f31) to the text-only prompt may have the style cue read aloud. */
-    private const val CUE_PROMPT_SINCE_MS = 1_795_855_676_000L
 
     private fun dir(context: Context) = File(context.filesDir, "word-audio")
 
@@ -56,7 +53,7 @@ object WordAudio {
         val errors = mutableListOf<String>()
         var model = ""
         for (w in missing) {
-            when (val r = client.generate(GeminiModels.TTS, WordAudioTts.request(w.word, w.example), WordAudioTts::parse)) {
+            when (val r = WordAudioTts.speak(client, WordAudioTts.text(w.word, w.example), WordAudioTts.WORD_STYLE, WordAudioTts.VOICE)) {
                 is GeminiOutcome.Ok -> { save(context, w.word, r.value.clips.single(), r.value.rate); made += w.word; model = r.model }
                 is GeminiOutcome.Failed -> {
                     errors += r.errors
@@ -69,11 +66,11 @@ object WordAudio {
         return if (made.isNotEmpty()) SyncResult.Made(model, made) else SyncResult.Failed(errors, retryLater = false)
     }
 
-    /** Once: deletes clips made with the spoken style cue, so the next sync remakes them. */
+    /** Once: deletes clips made before the style moved to speech_metadata (spoken cue, or no pace at all), so the next sync remakes them. */
     private fun dropCueClips(context: Context) {
-        val marker = File(dir(context), ".text-only-prompt")
+        val marker = File(dir(context), ".styled-prompt")
         if (marker.exists()) return
-        dir(context).listFiles()?.filter { it.lastModified() >= CUE_PROMPT_SINCE_MS }?.forEach { it.delete() }
+        dir(context).listFiles()?.forEach { it.delete() }
         dir(context).mkdirs()
         marker.createNewFile()
     }

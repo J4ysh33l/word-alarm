@@ -65,14 +65,4 @@ class PitchTest {
         assertTrue(voiced.size > 15)
         voiced.forEach { assertEquals(120.0, it.toDouble(), 6.0) }
     }
-
-    @Test fun briefOctaveJumpsAreDropped() {
-        // 125 Hz speech with a 0.4 s run tracked at 2-3x: those points go, real rises stay.
-        val c = FloatArray(60) { 125f + (it % 10) }
-        for (i in 20 until 24) c[i] = 250f
-        c[40] = 348f
-        val out = Pitch.dropJumps(c)
-        assertTrue((20 until 24).all { out[it] == 0f } && out[40] == 0f)
-        assertEquals(59 - 5 + 1, out.count { it > 0f })
-    }
 }

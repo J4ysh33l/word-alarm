@@ -27,7 +27,14 @@ object PerfectVoice {
     const val DEFAULT_VOICE = "Orus"
     private const val DEMO_LINE = "Here is how your practice could sound: clear, confident, and easy to follow."
 
-    private fun demoFile(context: Context, voice: String, ext: String) = File(File(context.filesDir, "voice-demos").apply { mkdirs() }, "$voice.$ext")
+    /** How the perfect voice (and its demo) is delivered. Sent beside the text, never in it; Google's docs say keep it short. */
+    const val STYLE = "confident and engaging, with lively intonation"
+
+    // New folder: older demos had the style cue spoken ("voice-demos") or no style at all ("voice-demos-text"), so they are dropped.
+    private fun demoFile(context: Context, voice: String, ext: String): File {
+        listOf("voice-demos", "voice-demos-text").map { File(context.filesDir, it) }.filter { it.exists() }.forEach { it.deleteRecursively() }
+        return File(File(context.filesDir, "voice-demos-styled").apply { mkdirs() }, "$voice.$ext")
+    }
 
     /**
      * The voice's demo clip. Made once with one short TTS call the first time it's played, then
@@ -36,7 +43,7 @@ object PerfectVoice {
     suspend fun demo(context: Context, voice: String): Result<File> {
         listOf("ogg", "wav").map { demoFile(context, voice, it) }.firstOrNull { it.exists() }?.let { return Result.success(it) }
         val key = Prefs(context).geminiKey() ?: return Result.failure(Exception("Add your Gemini API key first."))
-        return when (val r = ApiLog.client(context, key, "voice demo").generate(GeminiModels.TTS, WordAudioTts.speech("Say warmly and clearly: $DEMO_LINE", voice), WordAudioTts::parse)) {
+        return when (val r = WordAudioTts.speak(ApiLog.client(context, key, "voice demo"), DEMO_LINE, STYLE, voice)) {
             is GeminiOutcome.Ok -> Result.success(save(demoFile(context, voice, "ogg"), r.value))
             is GeminiOutcome.Failed -> Result.failure(Exception(r.errors.joinToString("\n")))
         }
@@ -68,7 +75,8 @@ object PerfectVoice {
         appendLine("Rewrite it as the speaker should have said it: fix every grammar slip, filler, repetition and awkward")
         appendLine("phrasing the feedback points out, apply its suggested phrasings, keep the speaker's story, meaning and voice,")
         appendLine("use the words ${(listOf(s.word) + s.reviews).joinToString(", ")} naturally, and keep about the same length (about $words words).")
-        appendLine("Reply with the rewritten script only: no title, notes or quotation marks.")
+        appendLine("Reply with the rewritten script only: no title, notes, quotation marks, stage directions, or anything in brackets.")
+        appendLine("It is read aloud word for word, so write only words to be spoken.")
         appendLine()
         appendLine("Feedback:")
         Scoring.FEEDBACK_KEYS.forEach { k ->
@@ -92,10 +100,8 @@ object PerfectVoice {
             is GeminiOutcome.Failed -> return "Couldn't write the script:\n" + r.errors.joinToString("\n")
         }
 
-        // Keep the cue short: a long one is read aloud as part of the text.
-        val cue = "Say confidently, with lively intonation: $script"
         val voice = Prefs(context).perfectVoice.first()
-        val clips = when (val r = ApiLog.client(context, key, "perfect voice").generate(GeminiModels.TTS, WordAudioTts.speech(cue, voice), WordAudioTts::parse)) {
+        val clips = when (val r = WordAudioTts.speak(ApiLog.client(context, key, "perfect voice"), script, STYLE, voice)) {
             is GeminiOutcome.Ok -> r.value
             is GeminiOutcome.Failed -> return "Couldn't make the voice:\n" + r.errors.joinToString("\n")
         }

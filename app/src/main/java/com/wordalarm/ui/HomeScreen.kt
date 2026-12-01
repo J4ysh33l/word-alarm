@@ -1,6 +1,15 @@
 package com.wordalarm.ui
 
 import androidx.compose.foundation.clickable
+import kotlinx.coroutines.delay
+import com.wordalarm.data.WordRepository
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,6 +78,25 @@ fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) 
             IconButton(onClick = { onNavigate(Screen.SETTINGS) }) { Icon(Icons.Filled.Settings, "Settings and schedule") }
         },
     ) {
+        var query by rememberSaveable { mutableStateOf("") }
+        var picked by rememberSaveable { mutableStateOf<String?>(null) }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it; picked = null },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search words, tenses and forms") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            trailingIcon = if (query.isEmpty()) null else {
+                { IconButton(onClick = { query = ""; picked = null }) { Icon(Icons.Filled.Close, "Clear search") } }
+            },
+            singleLine = true,
+            shape = MaterialTheme.shapes.extraLarge,
+        )
+        if (query.isNotBlank()) {
+            SearchResults(query.trim(), picked, onPick = { picked = it }, player)
+            return@ScreenScaffold
+        }
+
         if (!perms.allOk) {
             Notice("Setup isn't finished, so the alarm may not ring.") {
                 TextButton(onClick = { onNavigate(Screen.ONBOARDING) }) { Text("Fix") }
@@ -183,6 +211,46 @@ private fun AlarmReviewCard(r: AlarmReview) {
             }
             r.error != null -> Text("Review failed: ${r.error}. It retries when you're online.", style = MaterialTheme.typography.bodyMedium, color = c.error)
             else -> Text("Waiting for Gemini to review it (needs internet).", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** Search results for [query], or the full card of the [picked] word. */
+@Composable
+private fun SearchResults(query: String, picked: String?, onPick: (String?) -> Unit, player: AudioPlayer) {
+    val context = LocalContext.current
+    val c = MaterialTheme.colorScheme
+    val results by produceState<List<Word>?>(null, query) {
+        delay(150) // search once typing pauses
+        value = withContext(Dispatchers.IO) { runCatching { WordRepository(context).search(query) }.getOrDefault(emptyList()) }
+    }
+    val list = results
+    val word = picked?.let { p -> list?.firstOrNull { it.word == p } }
+    when {
+        word != null -> {
+            TextButton(onClick = { onPick(null) }) { Text("Back to results") }
+            WordHero(word, player)
+            WordDetails(word, player)
+        }
+        list == null -> Text("Searching…", color = c.onSurfaceVariant)
+        list.isEmpty() -> Text("No word in the list matches “$query”.", color = c.onSurfaceVariant)
+        else -> Group(spacing = 0.dp, padding = 8.dp) {
+            list.forEach { w ->
+                val q = query.lowercase()
+                // Matched through a tense or family word rather than the headword: say which.
+                val via = if (w.word.startsWith(q)) null else (w.forms + w.family.map { it.form }).firstOrNull { it.lowercase().startsWith(q) }
+                Column(
+                    Modifier.fillMaxWidth().clickable { onPick(w.word) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(w.word, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        listOfNotNull(w.pos, "tier ${w.tier}", via?.let { "from “$it”" }).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.primary,
+                    )
+                    Text(w.meaning, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
