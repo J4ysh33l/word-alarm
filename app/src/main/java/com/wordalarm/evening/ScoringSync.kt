@@ -95,6 +95,23 @@ object ScoringSync {
         }
     }
 
+    /**
+     * Swaps a day's WAV clip (sent before compression finished) for its smaller Opus copy [draftOgg].
+     * Under the lock, so a scoring run never reads a WAV that's being deleted.
+     */
+    suspend fun replaceClip(context: Context, day: java.time.LocalDate, wav: File, draftOgg: File) = lock.withLock {
+        val repo = SessionRepository(context)
+        try {
+            if (repo.get(day)?.clip != wav.path) return@withLock // saved again meanwhile
+            val ogg = File(wav.parentFile, wav.nameWithoutExtension + ".ogg")
+            draftOgg.copyTo(ogg, overwrite = true)
+            repo.updateClip(day, ogg.path)
+            wav.delete()
+        } finally {
+            draftOgg.delete()
+        }
+    }
+
     private fun score(client: GeminiClient, s: Session, clip: File): GeminiOutcome<com.wordalarm.gemini.ScoringResult> {
         val request = Scoring.request(listOf(s.word) + s.reviews, audio(clip))
         return client.generate(GeminiModels.SCORING, request, Scoring::parse)

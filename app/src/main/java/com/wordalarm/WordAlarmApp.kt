@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import com.wordalarm.alarm.AlarmScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class WordAlarmApp : Application() {
@@ -40,5 +41,8 @@ class WordAlarmApp : Application() {
         const val ALARM_CHANNEL_ID = "alarm"
         const val REMINDER_CHANNEL_ID = "reminder"
         const val PLAYBACK_CHANNEL_ID = "playback"
+
+        /** For work that must finish after its screen closes (a clip's compression, its swap to Opus). */
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 }

@@ -10,6 +10,7 @@ import android.os.PersistableBundle
 import android.util.Log
 import com.wordalarm.audio.WordAudio
 import com.wordalarm.evening.CoachReports
+import com.wordalarm.evening.PerfectVoice
 import com.wordalarm.evening.ScoringSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +20,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
- * Network work, run when online: reviews alarm sentences and scores evening clips, and keeps audio ready for the
+ * Network work, run when online: reviews alarm sentences, scores evening clips, makes requested perfect
+ * versions, and keeps audio ready for the
  * upcoming words (it only calls TTS when audio runs low, so about once a week). Runs daily, and
  * right away after a recording or a key change. Platform JobScheduler instead of WorkManager:
  * same constraints, no extra dependency.
@@ -37,6 +39,7 @@ class SyncJob : JobService() {
                 again = false
                 val scoring = runCatching { ScoringSync.run(applicationContext) }
                     .getOrElse { ScoringSync.Result.Done(0, listOf(it.toString()), retryLater = true) }
+                runCatching { PerfectVoice.runPending(applicationContext) } // errors are kept per day for the Result screen
                 val audio = runCatching { WordAudio.sync(applicationContext, force) }
                     .getOrElse { WordAudio.SyncResult.Failed(listOf(it.toString()), retryLater = true) }
                 val report = runCatching { CoachReports.run(applicationContext, force = false) }

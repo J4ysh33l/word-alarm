@@ -1,9 +1,11 @@
 package com.wordalarm.evening
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wordalarm.SyncJob
+import com.wordalarm.WordAlarmApp
 import com.wordalarm.alarm.AlarmViewModel
 import com.wordalarm.audio.OpusWriter
 import com.wordalarm.audio.Pitch
@@ -48,7 +50,7 @@ data class EveningUiState(
     companion object {
         const val MAX_SECONDS = 120
         const val MIN_SECONDS = 10
-        val SAVE_STEPS = listOf("Compressing audio (Opus)", "Saving and queuing upload", "Analysing pitch")
+        val SAVE_STEPS = listOf("Saving the clip", "Queuing upload", "Analysing pitch")
     }
 }
 
@@ -57,7 +59,8 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
     private val recorder = AudioRecorder()
     private val _state = MutableStateFlow(EveningUiState())
     private var draft: FloatArray? = null
-    // Started the moment recording stops, so they run while the speaker listens back.
+    // Started the moment recording stops, so they run while the speaker listens back. App scope: they
+    // must finish even if this screen closes right after Send.
     private var encoded: Deferred<File?>? = null
     private var pitched: Deferred<FloatArray>? = null
     private val draftFile = File(app.cacheDir, "evening-draft.wav")
@@ -114,8 +117,8 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
             draft = samples
             val app = getApplication<Application>()
             val ogg = File(app.cacheDir, "evening-draft-${System.nanoTime()}.ogg")
-            encoded = viewModelScope.async(Dispatchers.Default) { runCatching { encode(ogg, samples) }.getOrNull() }
-            pitched = viewModelScope.async(Dispatchers.Default) { runCatching { Pitch.contour(samples, AudioRecorder.SAMPLE_RATE) }.getOrDefault(FloatArray(0)) }
+            encoded = WordAlarmApp.scope.async { runCatching { encode(ogg, samples) }.getOrNull() }
+            pitched = WordAlarmApp.scope.async { runCatching { Pitch.contour(samples, AudioRecorder.SAMPLE_RATE) }.getOrDefault(FloatArray(0)) }
             try {
                 withContext(Dispatchers.IO) { AudioRecorder.writeWav(draftFile, samples) }
             } catch (t: Throwable) {
@@ -139,6 +142,7 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.Default) { save(plan, samples, enc, pit) }
+                encoded = null // save() owns the Opus file now; discardDraft must not delete it
                 discardDraft()
                 _state.update { it.copy(saving = false, savedDay = plan.day, alreadyDone = true, practiceLeft = Practice.MAX_PER_DAY) }
             } catch (t: Throwable) {
@@ -173,7 +177,7 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
         draft = null
         pitched = null
         // An encode can't be stopped mid-way: let it finish, then delete its file (a no-op once Send moved it).
-        encoded?.let { e -> viewModelScope.launch { runCatching { e.await()?.delete() } } }
+        encoded?.let { e -> WordAlarmApp.scope.launch { runCatching { e.await()?.delete() } } }
         encoded = null
         draftFile.delete()
         _state.update { it.copy(draftPath = null) }
@@ -183,20 +187,27 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opus-encodes [samples] into [out]; null if this phone can't encode Opus. */
     private fun encode(out: File, samples: FloatArray): File? {
+        val start = System.currentTimeMillis()
         val pcm = ShortArray(samples.size) { (samples[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
         return out.takeIf { OpusWriter.write(it, pcm, AudioRecorder.SAMPLE_RATE) }
+            .also { Log.i("Evening", "Opus: %.0f s of audio in %d ms".format(samples.size.toFloat() / AudioRecorder.SAMPLE_RATE, System.currentTimeMillis() - start)) }
     }
 
-    /** Saves the clip and queues the upload first, then the pitch graph, so analysis never delays scoring. */
+    /**
+     * Saves the clip and queues the upload first, then the pitch graph, so analysis never delays scoring.
+     * If compression isn't done yet, the WAV is saved and uploaded instead, and swapped for the Opus file once ready.
+     */
     private suspend fun save(plan: EveningPlan, samples: FloatArray, encoded: Deferred<File?>, pitched: Deferred<FloatArray>) {
         val app = getApplication<Application>()
         val repo = SessionRepository(app)
         val dir = File(app.filesDir, "recordings").apply { mkdirs() }
-        val draftOgg = encoded.await()
+        val compressed = encoded.isCompleted
+        val draftOgg = if (compressed) encoded.await() else null
         val clip = if (draftOgg != null) {
             File(dir, "evening-${plan.day}.ogg").also { draftOgg.copyTo(it, overwrite = true); draftOgg.delete() }
         } else {
-            File(dir, "evening-${plan.day}.wav").also { AudioRecorder.writeWav(it, samples, AudioRecorder.SAMPLE_RATE) } // this phone can't encode Opus
+            // Still compressing, or this phone can't encode Opus.
+            File(dir, "evening-${plan.day}.wav").also { AudioRecorder.writeWav(it, samples, AudioRecorder.SAMPLE_RATE) }
         }
         _state.update { it.copy(saveStep = 1) }
         val alarm = AlarmViewModel.alarmClip(app, plan.day)
@@ -204,6 +215,7 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
         val early = if (pitched.isCompleted) pitched.await() else FloatArray(0)
         repo.saveRecording(plan, clip.path, alarm?.path, early, Pitch.monotone(early))
         SyncJob.runNow(app)
+        if (!compressed) WordAlarmApp.scope.launch { runCatching { encoded.await()?.let { ScoringSync.replaceClip(app, plan.day, clip, it) } } }
         _state.update { it.copy(saveStep = 2) }
         if (early.isEmpty()) {
             // shortcut: if the app dies here the clip keeps an empty pitch graph until "Recalculate pitch" on its result.

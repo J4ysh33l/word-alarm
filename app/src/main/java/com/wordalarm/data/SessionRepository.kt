@@ -130,6 +130,10 @@ class SessionRepository(context: Context) {
         )
     }
 
+    fun updateClip(day: LocalDate, clip: String) {
+        db.update("sessions", ContentValues().apply { put("clip", clip) }, "day = ?", arrayOf(day.toString()))
+    }
+
     fun setError(day: LocalDate, error: String?) {
         db.update("sessions", ContentValues().apply { put("error", error) }, "day = ?", arrayOf(day.toString()))
     }

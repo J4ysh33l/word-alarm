@@ -5,6 +5,8 @@ import com.wordalarm.audio.OpusWriter
 import com.wordalarm.data.ApiLog
 import com.wordalarm.data.Prefs
 import com.wordalarm.data.Session
+import com.wordalarm.data.SessionRepository
+import com.wordalarm.SyncJob
 import com.wordalarm.gemini.GeminiClient
 import com.wordalarm.gemini.GeminiModels
 import com.wordalarm.gemini.GeminiOutcome
@@ -12,9 +14,12 @@ import com.wordalarm.gemini.Scoring
 import com.wordalarm.gemini.WordAudioTts
 import com.wordalarm.speech.AudioRecorder
 import com.wordalarm.ui.feedbackParts
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalDate
 
 /**
  * "Perfect voice": Gemini rewrites the speaker's transcript with every fix from the feedback,
@@ -58,14 +63,53 @@ object PerfectVoice {
         }
     }
 
-    data class Made(val audio: File, val script: String)
+    /** [audio] is null when only the script was made ("Perfect transcribe"). */
+    data class Made(val audio: File?, val script: String)
 
     private fun base(s: Session) = File(File(s.clip).parentFile, "perfect-${s.day}")
 
     fun find(s: Session): Made? {
         val text = File("${base(s)}.txt").takeIf { it.exists() } ?: return null
-        val audio = listOf("ogg", "wav").map { File("${base(s)}.$it") }.firstOrNull { it.exists() } ?: return null
+        val audio = listOf("ogg", "wav").map { File("${base(s)}.$it") }.firstOrNull { it.exists() }
         return Made(audio, text.readText())
+    }
+
+    // Requests run in SyncJob, so they finish after the screen (or the app) is left. A marker file per day
+    // holds what was asked ("voice" or "script") until it's done; an .err file holds a failure to show.
+    private fun dir(context: Context) = File(context.filesDir, "recordings").apply { mkdirs() }
+    private fun pendingFile(context: Context, day: LocalDate) = File(dir(context), "perfect-$day.pending")
+    private fun errorFile(context: Context, day: LocalDate) = File(dir(context), "perfect-$day.err")
+
+    /** Bumped when a request finishes, so an open Result screen reloads. */
+    val finished = MutableStateFlow(0)
+
+    /** Queues a perfect voice ([withVoice]) or just the script for [day]; runs in the background. */
+    fun request(context: Context, day: LocalDate, withVoice: Boolean) {
+        errorFile(context, day).delete()
+        pendingFile(context, day).writeText(if (withVoice) "voice" else "script")
+        finished.update { it + 1 }
+        SyncJob.runNow(context)
+    }
+
+    /** "voice" or "script" while a request for [day] is queued or running, else null. */
+    fun pending(context: Context, day: LocalDate): String? = pendingFile(context, day).takeIf { it.exists() }?.readText()
+
+    fun error(context: Context, day: LocalDate): String? = errorFile(context, day).takeIf { it.exists() }?.readText()
+
+    /** Runs every queued request. Called by SyncJob. */
+    suspend fun runPending(context: Context) {
+        val repo = SessionRepository(context)
+        dir(context).listFiles { f -> f.name.endsWith(".pending") }.orEmpty().forEach { f ->
+            val day = runCatching { LocalDate.parse(f.name.removePrefix("perfect-").removeSuffix(".pending")) }.getOrNull()
+            val s = day?.let(repo::get)
+            val err = if (s == null) "Session not found." else runCatching { make(context, s, f.readText() == "voice") }.getOrElse {
+                if (it is kotlinx.coroutines.CancellationException) throw it // job stopped (e.g. offline): keep it queued
+                "Failed: ${it.message}"
+            }
+            if (day != null && err != null) errorFile(context, day).writeText(err)
+            f.delete()
+            finished.update { it + 1 }
+        }
     }
 
     /** The rewrite prompt. Pure, so it is unit-tested. */
@@ -87,8 +131,11 @@ object PerfectVoice {
         append(s.transcript.orEmpty())
     }
 
-    /** Makes (or remakes) the perfect version. Returns the error text, or null on success. Blocking: background thread. */
-    suspend fun make(context: Context, s: Session): String? {
+    /**
+     * Makes (or remakes) the perfect version: the script, then the voice if [withVoice]. Returns the error
+     * text, or null on success. Blocking: background thread.
+     */
+    suspend fun make(context: Context, s: Session, withVoice: Boolean = true): String? {
         if (s.transcript.isNullOrBlank()) return "This clip has no transcript yet."
         val key = Prefs(context).geminiKey() ?: return "Add your Gemini API key in Settings first."
 
@@ -100,13 +147,19 @@ object PerfectVoice {
             is GeminiOutcome.Failed -> return "Couldn't write the script:\n" + r.errors.joinToString("\n")
         }
 
+        val base = base(s)
+        if (!withVoice) {
+            listOf("ogg", "wav").forEach { File("$base.$it").delete() } // an older voice clip no longer matches
+            File("$base.txt").writeText(script)
+            return null
+        }
+
         val voice = Prefs(context).perfectVoice.first()
         val clips = when (val r = WordAudioTts.speak(ApiLog.client(context, key, "perfect voice"), script, STYLE, voice)) {
             is GeminiOutcome.Ok -> r.value
             is GeminiOutcome.Failed -> return "Couldn't make the voice:\n" + r.errors.joinToString("\n")
         }
 
-        val base = base(s)
         listOf("ogg", "wav").forEach { File("$base.$it").delete() }
         save(File("$base.ogg"), clips)
         File("$base.txt").writeText(script)

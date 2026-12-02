@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -226,27 +227,40 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit, onPractice: () -> Unit = {}
             }
             }
         }
-        val perfect by produceState<PerfectVoice.Made?>(null, reload) { value = withContext(Dispatchers.IO) { PerfectVoice.find(s) } }
+        // Runs in the background job, so it carries on after leaving this screen.
+        val perfectDone by PerfectVoice.finished.collectAsState()
+        val perfect by produceState<PerfectVoice.Made?>(null, reload, perfectDone) { value = withContext(Dispatchers.IO) { PerfectVoice.find(s) } }
+        val perfectPending by produceState<String?>(null, perfectDone) { value = withContext(Dispatchers.IO) { PerfectVoice.pending(context, day) } }
+        val perfectError by produceState<String?>(null, perfectDone) { value = withContext(Dispatchers.IO) { PerfectVoice.error(context, day) } }
         if (s.scored) {
-            // Two Gemini calls: rewrite the transcript, then a voice reads it.
-            OutlinedButton(
-                onClick = {
-                    busy = true
-                    note = "Writing the improved script, then recording itâ€¦ up to two minutes."
-                    scope.launch {
-                        note = withContext(Dispatchers.IO) {
-                            runCatching { PerfectVoice.make(context, s) }.getOrElse { "Failed: ${it.message}" } ?: "Perfect version ready below."
-                        }
-                        busy = false
-                        reload++
-                    }
-                },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp),
-            ) {
-                Icon(AppIcons.Mic, null, Modifier.size(18.dp))
-                Text(if (perfect == null) "Perfect voice" else "Perfect voice again", Modifier.padding(start = 8.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Two Gemini calls: rewrite the transcript, then a voice reads it.
+                OutlinedButton(
+                    onClick = { scope.launch(Dispatchers.IO) { PerfectVoice.request(context, day, withVoice = true) } },
+                    enabled = perfectPending == null,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                ) {
+                    Icon(AppIcons.Mic, null, Modifier.size(18.dp))
+                    Text("Perfect voice", Modifier.padding(start = 8.dp))
+                }
+                // One call: the same rewritten script, no voice.
+                OutlinedButton(
+                    onClick = { scope.launch(Dispatchers.IO) { PerfectVoice.request(context, day, withVoice = false) } },
+                    enabled = perfectPending == null,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                ) {
+                    Text("Perfect transcribe")
+                }
             }
+            perfectPending?.let { kind ->
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(
+                    if (kind == "voice") "Writing the improved script, then recording it… up to two minutes. You can leave this screen."
+                    else "Writing the improved script… You can leave this screen.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            perfectError?.takeIf { perfectPending == null }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         note?.takeIf { s.scored }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
@@ -255,11 +269,12 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit, onPractice: () -> Unit = {}
             SectionTitle("Perfect version")
             Group {
                 Text(
-                    "Your clip rewritten with the feedback applied, read by a model voice. Listen for where it rises, falls and pauses.",
+                    if (p.audio != null) "Your clip rewritten with the feedback applied, read by a model voice. Listen for where it rises, falls and pauses."
+                    else "Your clip rewritten with the feedback applied.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
-                ClipPlayer(p.audio.path, "Perfect version Â· ${s.word}")
+                p.audio?.let { ClipPlayer(it.path, "Perfect version · ${s.word}") }
                 SelectionContainer { Text(p.script, style = MaterialTheme.typography.bodyMedium) }
             }
         }
