@@ -249,14 +249,14 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit, onPractice: () -> Unit = {}
                     enabled = perfectPending == null,
                     modifier = Modifier.weight(1f).height(52.dp),
                 ) {
-                    Text("Perfect transcribe")
+                    Text("Perfect script")
                 }
             }
             perfectPending?.let { kind ->
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(
-                    if (kind == "voice") "Writing the improved script, then recording it… up to two minutes. You can leave this screen."
-                    else "Writing the improved script… You can leave this screen.",
+                    if (kind == "voice") "Writing the improved script, then recording itâ€¦ up to two minutes. You can leave this screen."
+                    else "Writing the improved scriptâ€¦ You can leave this screen.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -274,7 +274,7 @@ fun ResultScreen(day: LocalDate, onBack: () -> Unit, onPractice: () -> Unit = {}
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
-                p.audio?.let { ClipPlayer(it.path, "Perfect version · ${s.word}") }
+                p.audio?.let { ClipPlayer(it.path, "Perfect version Â· ${s.word}") }
                 SelectionContainer { Text(p.script, style = MaterialTheme.typography.bodyMedium) }
             }
         }
