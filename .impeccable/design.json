@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-28T00:45:00+05:30",
+  "title": "Design System: Word Alarm",
+  "extensions": {
+    "colorMeta": {
+      "ink-blue": { "role": "primary", "displayName": "Ink Blue", "canonical": "#3A5BA9", "tonalRamp": ["#001946", "#002C70", "#1C3D88", "#3A5BA9", "#5574C4", "#8FA9F5", "#B1C5FF", "#DAE2FF"] },
+      "slate": { "role": "secondary", "displayName": "Slate", "canonical": "#575E71", "tonalRamp": ["#141B2C", "#293042", "#3F4759", "#575E71", "#70778B", "#A4ABC1", "#C0C6DD", "#DCE2F9"] },
+      "apricot": { "role": "tertiary", "displayName": "Apricot", "canonical": "#8A5100", "tonalRamp": ["#2C1600", "#4A2800", "#693C00", "#8A5100", "#AD6800", "#E8952E", "#FFB870", "#FFDCBE"] },
+      "alert": { "role": "error", "displayName": "Alert Red", "canonical": "#BA1A1A", "tonalRamp": ["#410002", "#690005", "#93000A", "#BA1A1A", "#DE3730", "#FF897D", "#FFB4AB", "#FFDAD6"] },
+      "surface": { "role": "neutral", "displayName": "Cool Paper", "canonical": "#FAF8FF", "tonalRamp": ["#121318", "#1A1B21", "#2F3036", "#44464F", "#757780", "#C5C6D0", "#E8E7EF", "#FAF8FF"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display (Google Sans Flex)", "purpose": "Headword and points total; auto-shrinks to fit one line." },
+      "headline": { "displayName": "Headline", "purpose": "Large app bar titles, schedule times." },
+      "title-large": { "displayName": "Title Large", "purpose": "Review words, list scores." },
+      "title": { "displayName": "Title", "purpose": "Row and section titles, buttons." },
+      "body": { "displayName": "Body", "purpose": "Meanings, feedback, explanations." },
+      "label": { "displayName": "Label", "purpose": "Pills and captions." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "spring-record", "value": "spring(dampingRatio = 0.5, stiffness = 400)", "purpose": "Record button press and level halo." },
+      { "name": "score-count", "value": "tween(900ms, FastOutSlowIn)", "purpose": "Points total counting up on Results." }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one full-width action per screen, with the deadline as its second line.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M12,2a3,3 0 0,0 -3,3v6a3,3 0 0,0 6,0V5a3,3 0 0,0 -3,-3zM19,11h-1.7c0,3 -2.5,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.4 2.7,6.2 6,6.7V21h2v-3.3c3.3,-0.5 6,-3.3 6,-6.7z\"/></svg><span><b>Record tonight's clip</b><small>Due by 2 a.m. · 1 h 24 min left</small></span></button>",
+      "css": ".ds-btn-primary{display:flex;align-items:center;gap:12px;width:100%;height:72px;padding:0 24px;border:none;border-radius:36px;background:#3A5BA9;color:#fff;font:500 16px Roboto,sans-serif;text-align:left;transition:filter .2s}.ds-btn-primary span{display:flex;flex-direction:column}.ds-btn-primary small{font-size:12px;opacity:.9}.ds-btn-primary:hover{filter:brightness(1.08)}.ds-btn-primary:focus-visible{outline:3px solid #B1C5FF;outline-offset:2px}"
+    },
+    {
+      "name": "Tonal Button",
+      "kind": "button",
+      "refersTo": "button-tonal",
+      "description": "Secondary actions.",
+      "html": "<button class=\"ds-btn-tonal\">Test key</button>",
+      "css": ".ds-btn-tonal{width:100%;height:52px;border:none;border-radius:26px;background:#DCE2F9;color:#3F4759;font:500 14px Roboto,sans-serif}.ds-btn-tonal:hover{background:#cfd6f0}.ds-btn-tonal:focus-visible{outline:3px solid #3A5BA9;outline-offset:2px}"
+    },
+    {
+      "name": "Word Hero",
+      "kind": "custom",
+      "refersTo": "word-hero",
+      "description": "Today's word: tier pill, headword, pronunciation with play, meaning.",
+      "html": "<div class=\"ds-hero\"><span class=\"ds-pill\">Tier 5 · ×5 points</span><div class=\"ds-word\">impassive</div><div class=\"ds-row\"><span>adj · /ɪmˈpæsɪv/</span><button class=\"ds-play\" aria-label=\"Play\">▶</button></div><p>Having, or revealing, no emotion.</p></div>",
+      "css": ".ds-hero{background:#DAE2FF;color:#1C3D88;border-radius:28px;padding:24px;font-family:Roboto,sans-serif}.ds-word{font:600 60px/64px 'Google Sans Flex',Roboto,sans-serif;letter-spacing:-1px;margin:12px 0 4px}.ds-row{display:flex;align-items:center;justify-content:space-between;font-size:16px}.ds-play{width:56px;height:56px;border-radius:50%;border:none;background:#3A5BA9;color:#fff}.ds-pill{display:inline-block;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.7);font:500 14px Roboto,sans-serif}.ds-hero p{font:500 16px Roboto,sans-serif;margin:8px 0 0}"
+    },
+    {
+      "name": "Pill",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "Non-interactive label: streak, points, synonyms.",
+      "html": "<span class=\"ds-pill-streak\">4-day streak</span>",
+      "css": ".ds-pill-streak{display:inline-block;padding:6px 12px;border-radius:999px;background:#FFDCBE;color:#693C00;font:500 14px Roboto,sans-serif}"
+    },
+    {
+      "name": "Link Row",
+      "kind": "nav",
+      "refersTo": "group",
+      "description": "Tappable row: tonal icon tile, two lines, chevron.",
+      "html": "<a class=\"ds-link\" href=\"#\"><span class=\"ds-tile\"></span><span><b>Friday 06:30</b><small>Say a sentence with “impassive” to stop it.</small></span><span>›</span></a>",
+      "css": ".ds-link{display:flex;align-items:center;gap:16px;padding:16px 20px;border-radius:28px;background:#F4F3FA;color:#1A1B21;text-decoration:none;font:16px Roboto,sans-serif}.ds-link span:nth-child(2){flex:1;display:flex;flex-direction:column}.ds-link small{color:#44464F;font-size:14px}.ds-tile{width:44px;height:44px;border-radius:12px;background:#DCE2F9}.ds-link:hover{background:#EEEDF4}.ds-link:focus-visible{outline:3px solid #3A5BA9}"
+    },
+    {
+      "name": "Record Button",
+      "kind": "custom",
+      "refersTo": "record-button",
+      "description": "Signature: circle mic that morphs to a red rounded square while recording, haloed by the mic level.",
+      "html": "<button class=\"ds-rec\" aria-label=\"Start recording\"><svg width=\"40\" height=\"40\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M12,2a3,3 0 0,0 -3,3v6a3,3 0 0,0 6,0V5a3,3 0 0,0 -3,-3zM19,11h-1.7c0,3 -2.5,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.4 2.7,6.2 6,6.7V21h2v-3.3c3.3,-0.5 6,-3.3 6,-6.7z\"/></svg></button>",
+      "css": ".ds-rec{width:104px;height:104px;border-radius:50%;border:none;background:#3A5BA9;color:#fff;transition:border-radius .3s cubic-bezier(.34,1.56,.64,1),background .2s}.ds-rec:active{border-radius:28px;background:#BA1A1A}.ds-rec:focus-visible{outline:3px solid #B1C5FF;outline-offset:4px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Word on the Clock Face",
+    "overview": "Word Alarm is polished Material 3 Expressive, played straight. The bar is Google Clock, Google Recorder and Pixel Weather/Fit. Every screen gives the day's word the place a clock gives the time: one large rounded headword on a tonal block, with everything else in supporting roles. Density is calm. Each screen has one primary action, and content sits in a few tonal groups rather than many cards.",
+    "keyCharacteristics": [
+      "The headword in display type on a tonal block leads each screen.",
+      "One full-width primary action per moment.",
+      "Tonal groups with no shadows.",
+      "Ink blue for the work, apricot for streak and the morning.",
+      "Spring motion only where the voice is: the record button and its level wave."
+    ],
+    "rules": [
+      { "name": "The Two Voices Rule", "body": "Ink blue is the work and apricot is the streak and the morning. Don't add a third accent hue.", "section": "colors" },
+      { "name": "The Fixed Palette Rule", "body": "Never use dynamic wallpaper colour, because the scheme is the identity.", "section": "colors" },
+      { "name": "The Flex for Facts Rule", "body": "Google Sans Flex is reserved for words, numbers and titles. Running text stays in Roboto.", "section": "typography" },
+      { "name": "The Tone Not Shadow Rule", "body": "To lift something, move it up a tonal step; never add a shadow.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do lead every word screen with the headword in display type on a tonal hero.",
+      "Do keep one full-width primary action per screen, with the deadline in its second line.",
+      "Do use the theme's colour roles; both light and dark schemes are first-class.",
+      "Do use Material icons or the authored `AppIcons` (mic, stop, alarm, chart) on the 24-unit grid."
+    ],
+    "donts": [
+      "Don't use mascots, confetti or cartoon reward art; badges are a star or a lock on a tonal tile.",
+      "Don't use gradients, glass, or purple-led palettes.",
+      "Don't add drop shadows, or nest a group inside a group.",
+      "Don't use emoji or Unicode glyphs as icons.",
+      "Don't let wallpaper dynamic colour override the scheme."
+    ]
+  }
+}

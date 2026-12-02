@@ -41,7 +41,21 @@ class ProgressTest {
         assertEquals(1, Review.next(16, used = false))
         assertEquals(Review.MAX_INTERVAL, Review.next(50, used = true))
         val due = listOf("a" to d.plusDays(3), "b" to d, "c" to d.minusDays(2), "main" to d.minusDays(5))
-        assertEquals(listOf("c", "b"), Review.pick(due, d, "main"))
+        assertEquals(listOf("c", "b"), Review.pick(due, d, "main", 2))
+        assertEquals(listOf("c"), Review.pick(due, d, "main", 1))
+        assertEquals(emptyList<String>(), Review.pick(due, d, "main", 0))
+    }
+
+    @Test fun reviewCountFollowsTier() {
+        assertEquals(listOf(2, 2, 1, 0, 0), (1..5).map(Review::defaultCount))
+    }
+
+    @Test fun extraReviewClearsBacklogFirstThenPullsEarly() {
+        val all = listOf("a" to d.plusDays(3), "b" to d, "c" to d.minusDays(2), "main" to d.minusDays(5))
+        assertEquals("c", Review.extra(all, setOf("main")))
+        assertEquals("b", Review.extra(all, setOf("main", "c")))
+        assertEquals("a", Review.extra(all, setOf("main", "c", "b"))) // nothing due: soonest, early
+        assertEquals(null, Review.extra(all, setOf("MAIN", "a", "b", "c")))
     }
 
     @Test fun weeklyStats() {

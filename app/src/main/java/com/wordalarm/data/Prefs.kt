@@ -31,6 +31,20 @@ class Prefs(context: Context) {
         store.edit { it[SCHEDULE] = s.pruned(LocalDate.now()).toJson() }
     }
 
+    /** "system", "light" or "dark". */
+    val theme: Flow<String> = store.data.map { it[THEME] ?: "system" }
+
+    suspend fun setTheme(mode: String) {
+        store.edit { it[THEME] = mode }
+    }
+
+    /** The preset voice that reads the "Perfect voice" version. */
+    val perfectVoice: Flow<String> = store.data.map { it[PERFECT_VOICE] ?: com.wordalarm.evening.PerfectVoice.DEFAULT_VOICE }
+
+    suspend fun setPerfectVoice(voice: String) {
+        store.edit { it[PERFECT_VOICE] = voice }
+    }
+
     /** True when a Gemini API key is saved (doesn't decrypt it). */
     val hasGeminiKey: Flow<Boolean> = store.data.map { it[GEMINI_KEY_SEALED] != null }
 
@@ -42,14 +56,6 @@ class Prefs(context: Context) {
         val trimmed = key.trim()
         val sealed = if (trimmed.isEmpty()) null else SecretBox.encrypt(trimmed)
         store.edit { if (sealed == null) it.remove(GEMINI_KEY_SEALED) else it[GEMINI_KEY_SEALED] = sealed }
-    }
-
-    /** Failed spoken attempts for the alarm ringing on [day], kept across process death. */
-    suspend fun alarmAttempts(day: LocalDate): Int =
-        store.data.first().let { if (it[ATTEMPTS_DAY] == day.toString()) it[ATTEMPTS] ?: 0 else 0 }
-
-    suspend fun setAlarmAttempts(day: LocalDate, count: Int) {
-        store.edit { it[ATTEMPTS_DAY] = day.toString(); it[ATTEMPTS] = count }
     }
 
     /** The user's alarm volume from before ringing, so it can be restored even after a crash. */
@@ -65,8 +71,8 @@ class Prefs(context: Context) {
         val OLD_ALARM_HOUR = intPreferencesKey("alarm_hour")
         val OLD_ALARM_MINUTE = intPreferencesKey("alarm_minute")
         val GEMINI_KEY_SEALED = stringPreferencesKey("gemini_key_sealed")
-        val ATTEMPTS_DAY = stringPreferencesKey("alarm_attempts_day")
-        val ATTEMPTS = intPreferencesKey("alarm_attempts")
         val SAVED_VOLUME = intPreferencesKey("saved_alarm_volume")
+        val THEME = stringPreferencesKey("theme")
+        val PERFECT_VOICE = stringPreferencesKey("perfect_voice")
     }
 }

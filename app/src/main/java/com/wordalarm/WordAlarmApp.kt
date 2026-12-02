@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import com.wordalarm.alarm.AlarmScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class WordAlarmApp : Application() {
@@ -27,6 +28,10 @@ class WordAlarmApp : Application() {
             NotificationChannel(REMINDER_CHANNEL_ID, "Evening reminder", NotificationManager.IMPORTANCE_DEFAULT)
                 .apply { description = "Reminds you to record today's clip." },
         )
+        nm.createNotificationChannel(
+            NotificationChannel(PLAYBACK_CHANNEL_ID, "Playback", NotificationManager.IMPORTANCE_LOW)
+                .apply { description = "Controls for playing back your clips." },
+        )
         SyncJob.ensureScheduled(this)
         // Keeps the alarm and evening reminder armed after installs and updates, before Settings is ever opened.
         CoroutineScope(Dispatchers.IO).launch { runCatching { AlarmScheduler.rearmAll(this@WordAlarmApp) } }
@@ -35,5 +40,9 @@ class WordAlarmApp : Application() {
     companion object {
         const val ALARM_CHANNEL_ID = "alarm"
         const val REMINDER_CHANNEL_ID = "reminder"
+        const val PLAYBACK_CHANNEL_ID = "playback"
+
+        /** For work that must finish after its screen closes (a clip's compression, its swap to Opus). */
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 }

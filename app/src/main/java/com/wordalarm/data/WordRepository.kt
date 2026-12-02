@@ -8,6 +8,9 @@ import java.io.File
 import java.time.LocalDate
 import kotlin.random.Random
 
+/** One related form of a word, e.g. "understood" (past) or "understandable" (describes a thing). [tip] is set only when the form is tricky. */
+data class FamilyMember(val form: String, val label: String, val example: String, val tip: String?)
+
 data class Word(
     val word: String,
     val pos: String,
@@ -16,8 +19,11 @@ data class Word(
     val example: String,
     val etymology: String,
     val synonyms: List<String>,
+    val antonyms: List<String>,
     /** Inflected forms from the dataset (ran, runs, running), including irregular ones. */
     val forms: List<String>,
+    /** Up to 4 useful related words (inflections and derivations) with an example each. */
+    val family: List<FamilyMember>,
     val tier: Int,
 )
 
@@ -104,11 +110,12 @@ class WordRepository(context: Context) {
 
     fun load(word: String): Word? =
         words.rawQuery(
-            "SELECT word, pos, ipa, meaning, example, etymology, synonyms, forms, tier FROM words WHERE word = ?",
+            "SELECT word, pos, ipa, meaning, example, etymology, synonyms, forms, tier, antonyms, family FROM words WHERE word = ?",
             arrayOf(word),
         ).use { c ->
             if (!c.moveToFirst()) return null
             val forms = JSONArray(c.getString(7))
+            val family = JSONArray(c.getString(10))
             Word(
                 word = c.getString(0),
                 pos = c.getString(1),
@@ -117,10 +124,33 @@ class WordRepository(context: Context) {
                 example = c.getString(4),
                 etymology = c.getString(5),
                 synonyms = JSONArray(c.getString(6)).let { a -> List(a.length()) { a.getString(it) } },
+                antonyms = JSONArray(c.getString(9)).let { a -> List(a.length()) { a.getString(it) } },
                 forms = List(forms.length()) { forms.getJSONObject(it).getString("form") },
+                family = List(family.length()) {
+                    family.getJSONObject(it).let { m ->
+                        FamilyMember(m.getString("form"), m.getString("label"), m.getString("example"), m.optString("tip").ifEmpty { null })
+                    }
+                },
                 tier = c.getInt(8),
             )
         }
+
+    /**
+     * Words whose headword, one of its forms (tenses, plurals) or a word-family member starts with
+     * [query]: "embroiled" finds embroil. Exact headword first, then headword prefixes, shortest first.
+     */
+    @Synchronized
+    fun search(query: String, limit: Int = 30): List<Word> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val prefix = likeEscape(q) + "%"
+        val inJson = "%\"form\": \"" + prefix // forms and family are JSON arrays of {"form": ...}
+        return words.rawQuery(
+            "SELECT word FROM words WHERE word LIKE ?1 ESCAPE '\\' OR forms LIKE ?2 ESCAPE '\\' OR family LIKE ?2 ESCAPE '\\' " +
+                "ORDER BY word = ?3 DESC, word LIKE ?1 ESCAPE '\\' DESC, length(word), word LIMIT $limit",
+            arrayOf(prefix, inJson, q),
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }.mapNotNull { load(it) }
+    }
 
     /** Copies the asset to app storage (SQLite can't open assets directly), again after each app update. */
     private fun openWords(): SQLiteDatabase {
@@ -137,3 +167,6 @@ class WordRepository(context: Context) {
         return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
     }
 }
+
+/** Escapes a user's text for a SQL LIKE pattern with ESCAPE '\', so "%" and "_" match literally. */
+fun likeEscape(s: String): String = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

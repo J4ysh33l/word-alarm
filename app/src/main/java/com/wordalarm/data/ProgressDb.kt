@@ -6,13 +6,13 @@ import android.database.sqlite.SQLiteOpenHelper
 
 /**
  * progress.db, the user's own data: words given per day, the upcoming-word queue, evening
- * sessions with scores, the review schedule and emergency dismisses. One shared instance.
+ * sessions with scores, alarm sentence reviews, the review schedule and emergency dismisses. One shared instance.
  */
-class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(context, "progress.db", null, 3) {
+class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(context, "progress.db", null, 7) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE daily (day TEXT PRIMARY KEY NOT NULL, word TEXT NOT NULL)")
-        onUpgrade(db, 1, 3)
+        onUpgrade(db, 1, 7)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -44,6 +44,36 @@ class ProgressDb private constructor(context: Context) : SQLiteOpenHelper(contex
             )
             db.execSQL("CREATE TABLE reviews (word TEXT PRIMARY KEY NOT NULL, interval INTEGER NOT NULL, due TEXT NOT NULL)")
             db.execSQL("CREATE TABLE breaks (at INTEGER NOT NULL, day TEXT NOT NULL)")
+        }
+        if (oldVersion < 4) {
+            // Weekly coach reports from Gemini, keyed by the last day they cover.
+            db.execSQL("CREATE TABLE reports (until_day TEXT PRIMARY KEY NOT NULL, created INTEGER NOT NULL, model TEXT NOT NULL, json TEXT NOT NULL)")
+        }
+        if (oldVersion < 5) {
+            // Every model API call, for the Token usage page.
+            db.execSQL(
+                """CREATE TABLE api_calls (
+                    at INTEGER NOT NULL, purpose TEXT NOT NULL, model TEXT NOT NULL, ms INTEGER NOT NULL, http INTEGER NOT NULL,
+                    prompt_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, thought_tokens INTEGER NOT NULL,
+                    total_tokens INTEGER NOT NULL, error TEXT
+                )""",
+            )
+            db.execSQL("CREATE INDEX api_calls_at ON api_calls(at)")
+        }
+        if (oldVersion < 6) {
+            // The morning alarm sentence, reviewed by Gemini once online. total = score x tier.
+            db.execSQL(
+                """CREATE TABLE alarm_reviews (
+                    day TEXT PRIMARY KEY NOT NULL, word TEXT NOT NULL, tier INTEGER NOT NULL, clip TEXT NOT NULL,
+                    recorded_at INTEGER NOT NULL, scored INTEGER NOT NULL DEFAULT 0, error TEXT, model TEXT,
+                    transcript TEXT, score INTEGER, total INTEGER, feedback TEXT
+                )""",
+            )
+        }
+        if (oldVersion < 7) {
+            // Evening scoring invented "alarm feedback" from the evening clip when no alarm audio was sent
+            // (always without a clip; with any clip since the alarm got its own review on 2026-11-28).
+            db.execSQL("UPDATE sessions SET alarm_feedback = NULL WHERE alarm_clip IS NULL OR day >= '2026-11-28'")
         }
     }
 

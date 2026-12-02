@@ -25,6 +25,22 @@ class PitchTest {
         voiced.forEach { assertEquals(180.0, it.toDouble(), 6.0) }
     }
 
+    @Test fun findsQuietSpeech() {
+        // About -52 dBFS RMS: what this phone's ungained mic gives for normal speech.
+        val quiet = tone(2.0) { 160.0 }.map { it * 0.01f }.toFloatArray()
+        val voiced = Pitch.contour(quiet, rate).filter { it > 0 }
+        assertTrue(voiced.size > 15)
+        voiced.forEach { assertEquals(160.0, it.toDouble(), 6.0) }
+    }
+
+    @Test fun rumbleIsNotReadAsTheTopPitch() {
+        // Breath or handling rumble: correlation just falls off from the shortest lag, which used to count as a peak (400 Hz).
+        val rnd = java.util.Random(1)
+        var v = 0.0
+        val rumble = FloatArray(rate * 2) { v = 0.995 * v + 0.01 * rnd.nextGaussian(); v.toFloat() }
+        assertTrue(Pitch.contour(rumble, rate).none { it > 390f })
+    }
+
     @Test fun silenceIsUnvoiced() {
         assertTrue(Pitch.contour(FloatArray(rate * 2), rate).all { it == 0f })
     }
@@ -36,5 +52,17 @@ class PitchTest {
         // Pitch swinging 120..240 Hz once a second: lively intonation.
         val lively = Pitch.monotone(Pitch.contour(tone(5.0) { t -> 180 + 60 * sin(2 * PI * t) }, rate))
         assertTrue(lively.isEmpty())
+    }
+
+    @Test fun weakFundamentalIsNotReadAnOctaveUp() {
+        // Low male voice on a mic that cuts lows: the 2nd harmonic dominates. Used to read as 240 Hz.
+        var phase = 0.0
+        val x = FloatArray(rate * 2) {
+            phase += 2 * PI * 120 / rate
+            (0.05 * sin(phase) + 0.5 * sin(2 * phase) + 0.05 * sin(3 * phase)).toFloat()
+        }
+        val voiced = Pitch.contour(x, rate).filter { it > 0 }
+        assertTrue(voiced.size > 15)
+        voiced.forEach { assertEquals(120.0, it.toDouble(), 6.0) }
     }
 }

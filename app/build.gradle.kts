@@ -20,9 +20,23 @@ android {
         versionName = "0.2.0"
     }
 
+    // Release key lives outside the repo; its path and password come from ~/.gradle/gradle.properties.
+    val storePath = providers.gradleProperty("WORDALARM_STORE_FILE").orNull
+    signingConfigs {
+        if (storePath != null) create("release") {
+            storeFile = file(storePath)
+            storePassword = providers.gradleProperty("WORDALARM_STORE_PASSWORD").get()
+            keyAlias = "wordalarm"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -47,6 +61,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 

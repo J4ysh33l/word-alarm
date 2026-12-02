@@ -51,18 +51,23 @@ object OpusWriter {
                         codec.queueInputBuffer(i, 0, n, ptsUs, if (inputDone) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
                     }
                 }
-                val o = codec.dequeueOutputBuffer(info, TIMEOUT_US)
-                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    track = muxer.addTrack(codec.outputFormat)
-                    muxer.start()
-                } else if (o >= 0) {
-                    val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                    if (!isConfig && info.size > 0 && track >= 0) {
-                        val ob = codec.getOutputBuffer(o)!!.apply { position(info.offset); limit(info.offset + info.size) }
-                        muxer.writeSampleData(track, ob, info)
+                // Drain every packet that's ready. Taking one 20 ms packet per pass, with a 10 ms input wait
+                // in between, made a 2 min clip take tens of seconds.
+                while (true) {
+                    val o = codec.dequeueOutputBuffer(info, if (inputDone) TIMEOUT_US else 0)
+                    if (o == MediaCodec.INFO_TRY_AGAIN_LATER) break
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        track = muxer.addTrack(codec.outputFormat)
+                        muxer.start()
+                    } else if (o >= 0) {
+                        val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                        if (!isConfig && info.size > 0 && track >= 0) {
+                            val ob = codec.getOutputBuffer(o)!!.apply { position(info.offset); limit(info.offset + info.size) }
+                            muxer.writeSampleData(track, ob, info)
+                        }
+                        codec.releaseOutputBuffer(o, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
                     }
-                    codec.releaseOutputBuffer(o, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
                 }
             }
             error("Opus encoding timed out")

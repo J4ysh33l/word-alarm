@@ -77,12 +77,29 @@ object Review {
     /** New interval in days after a session where the word was ([used]) or wasn't used. */
     fun next(interval: Int, used: Boolean): Int = if (used) min(MAX_INTERVAL, interval * 2) else 1
 
-    /** Up to 2 due words (due <= today), most overdue first, never today's main word. */
-    fun pick(due: List<Pair<String, LocalDate>>, today: LocalDate, mainWord: String): List<String> =
+    /** Most review words one evening can hold, defaults plus ones added with the + button. */
+    const val MAX_REVIEWS = 4
+
+    /** Review words given by default: easy main words get more, hard ones none. */
+    fun defaultCount(mainTier: Int): Int = when (mainTier) {
+        1, 2 -> 2
+        3 -> 1
+        else -> 0
+    }
+
+    /** Up to [count] due words (due <= today), most overdue first, never today's main word. */
+    fun pick(due: List<Pair<String, LocalDate>>, today: LocalDate, mainWord: String, count: Int): List<String> =
         due.filter { !it.second.isAfter(today) && !it.first.equals(mainWord, true) }
             .sortedBy { it.second }
-            .take(2)
+            .take(count)
             .map { it.first }
+
+    /**
+     * One more word for the + button, skipping [exclude] (tonight's words): the most overdue due
+     * word first, to clear the backlog; when nothing is due, the word due soonest, reviewed early.
+     */
+    fun extra(all: List<Pair<String, LocalDate>>, exclude: Set<String>): String? =
+        all.filter { w -> exclude.none { it.equals(w.first, true) } }.minByOrNull { it.second }?.first
 }
 
 data class SessionSummary(
