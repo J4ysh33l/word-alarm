@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -37,35 +38,41 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Screen with a collapsing large title, optional back arrow and actions, and scrolling content. */
+/**
+ * Screen with a collapsing large title (or, if [compact], the title in the one-row top bar beside
+ * the actions), optional back arrow and actions, and scrolling content.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenScaffold(
     title: String,
     onBack: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit = {},
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scroll = if (compact) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val colors = MaterialTheme.colorScheme
+    val barColors = TopAppBarDefaults.topAppBarColors(
+        containerColor = colors.surface,
+        scrolledContainerColor = colors.surfaceContainer,
+    )
+    val titleText: @Composable () -> Unit = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val back: @Composable () -> Unit = {
+        if (onBack != null) IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+    }
     Scaffold(
-        Modifier.nestedScroll(scroll.nestedScrollConnection),
+        modifier.nestedScroll(scroll.nestedScrollConnection),
         containerColor = colors.surface,
         topBar = {
-            LargeTopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    if (onBack != null) IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = actions,
-                scrollBehavior = scroll,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.surface,
-                    scrolledContainerColor = colors.surfaceContainer,
-                ),
-            )
+            if (compact) {
+                TopAppBar(title = titleText, navigationIcon = back, actions = actions, scrollBehavior = scroll, colors = barColors)
+            } else {
+                LargeTopAppBar(title = titleText, navigationIcon = back, actions = actions, scrollBehavior = scroll, colors = barColors)
+            }
         },
     ) { padding ->
         Column(

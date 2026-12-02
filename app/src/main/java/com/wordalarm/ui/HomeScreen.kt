@@ -1,6 +1,15 @@
 package com.wordalarm.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.delay
 import com.wordalarm.data.WordRepository
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,10 +78,21 @@ fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) 
         }
     }
     val c = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    var fieldBounds by remember { mutableStateOf(Rect.Zero) }
 
     ScreenScaffold(
         title = "Word Alarm",
         onBack = null,
+        compact = true,
+        // Any touch outside the search field drops its focus, which hides the keyboard.
+        // The scaffold fills the window, so its local positions are window positions.
+        modifier = Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!fieldBounds.contains(down.position)) focus.clearFocus()
+            }
+        },
         actions = {
             IconButton(onClick = { onNavigate(Screen.HISTORY) }) { Icon(AppIcons.Chart, "Progress and history") }
             IconButton(onClick = { onNavigate(Screen.SETTINGS) }) { Icon(Icons.Filled.Settings, "Settings and schedule") }
@@ -83,7 +103,7 @@ fun HomeScreen(onNavigate: (Screen) -> Unit, onOpenResult: (LocalDate) -> Unit) 
         OutlinedTextField(
             value = query,
             onValueChange = { query = it; picked = null },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onGloballyPositioned { fieldBounds = it.boundsInWindow() },
             placeholder = { Text("Search words, tenses and forms") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = if (query.isEmpty()) null else {

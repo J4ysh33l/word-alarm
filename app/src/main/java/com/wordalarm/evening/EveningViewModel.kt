@@ -11,7 +11,9 @@ import com.wordalarm.data.EveningPlan
 import com.wordalarm.data.SessionDay
 import com.wordalarm.data.SessionRepository
 import com.wordalarm.speech.AudioRecorder
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -46,7 +48,7 @@ data class EveningUiState(
     companion object {
         const val MAX_SECONDS = 120
         const val MIN_SECONDS = 10
-        val SAVE_STEPS = listOf("Analysing pitch", "Compressing audio (Opus)", "Saving the session")
+        val SAVE_STEPS = listOf("Compressing audio (Opus)", "Saving and queuing upload", "Analysing pitch")
     }
 }
 
@@ -55,6 +57,9 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
     private val recorder = AudioRecorder()
     private val _state = MutableStateFlow(EveningUiState())
     private var draft: FloatArray? = null
+    // Started the moment recording stops, so they run while the speaker listens back.
+    private var encoded: Deferred<File?>? = null
+    private var pitched: Deferred<FloatArray>? = null
     private val draftFile = File(app.cacheDir, "evening-draft.wav")
     val state: StateFlow<EveningUiState> = _state
 
@@ -107,6 +112,10 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
             }
             // Hold it as a draft: the speaker listens back, then sends it or records again.
             draft = samples
+            val app = getApplication<Application>()
+            val ogg = File(app.cacheDir, "evening-draft-${System.nanoTime()}.ogg")
+            encoded = viewModelScope.async(Dispatchers.Default) { runCatching { encode(ogg, samples) }.getOrNull() }
+            pitched = viewModelScope.async(Dispatchers.Default) { runCatching { Pitch.contour(samples, AudioRecorder.SAMPLE_RATE) }.getOrDefault(FloatArray(0)) }
             try {
                 withContext(Dispatchers.IO) { AudioRecorder.writeWav(draftFile, samples) }
             } catch (t: Throwable) {
@@ -121,15 +130,16 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
     fun send() {
         val plan = _state.value.plan ?: return
         val samples = draft ?: return
+        val enc = encoded ?: return
+        val pit = pitched ?: return
         if (_state.value.saving) return
         if (_state.value.alreadyDone) return sendPractice(plan.day, samples)
         val seconds = samples.size.toFloat() / AudioRecorder.SAMPLE_RATE
         _state.update { it.copy(saving = true, saveStep = 0, savedSeconds = seconds) }
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.Default) { save(plan, samples) }
+                withContext(Dispatchers.Default) { save(plan, samples, enc, pit) }
                 discardDraft()
-                SyncJob.runNow(getApplication())
                 _state.update { it.copy(saving = false, savedDay = plan.day, alreadyDone = true, practiceLeft = Practice.MAX_PER_DAY) }
             } catch (t: Throwable) {
                 _state.update { it.copy(saving = false, message = "Couldn't save the recording: ${t.message}") }
@@ -161,27 +171,45 @@ class EveningViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun discardDraft() {
         draft = null
+        pitched = null
+        // An encode can't be stopped mid-way: let it finish, then delete its file (a no-op once Send moved it).
+        encoded?.let { e -> viewModelScope.launch { runCatching { e.await()?.delete() } } }
+        encoded = null
         draftFile.delete()
         _state.update { it.copy(draftPath = null) }
     }
 
     fun stop() = recorder.stop()
 
-    private fun save(plan: EveningPlan, samples: FloatArray) {
-        val app = getApplication<Application>()
-        val rate = AudioRecorder.SAMPLE_RATE
-        val pitch = Pitch.contour(samples, rate)
-        val mono = Pitch.monotone(pitch)
-        _state.update { it.copy(saveStep = 1) }
-        val dir = File(app.filesDir, "recordings")
-        val ogg = File(dir, "evening-${plan.day}.ogg")
+    /** Opus-encodes [samples] into [out]; null if this phone can't encode Opus. */
+    private fun encode(out: File, samples: FloatArray): File? {
         val pcm = ShortArray(samples.size) { (samples[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
-        val clip = if (OpusWriter.write(ogg, pcm, rate)) ogg else File(dir, "evening-${plan.day}.wav").also {
-            AudioRecorder.writeWav(it, samples, rate) // this phone can't encode Opus
+        return out.takeIf { OpusWriter.write(it, pcm, AudioRecorder.SAMPLE_RATE) }
+    }
+
+    /** Saves the clip and queues the upload first, then the pitch graph, so analysis never delays scoring. */
+    private suspend fun save(plan: EveningPlan, samples: FloatArray, encoded: Deferred<File?>, pitched: Deferred<FloatArray>) {
+        val app = getApplication<Application>()
+        val repo = SessionRepository(app)
+        val dir = File(app.filesDir, "recordings").apply { mkdirs() }
+        val draftOgg = encoded.await()
+        val clip = if (draftOgg != null) {
+            File(dir, "evening-${plan.day}.ogg").also { draftOgg.copyTo(it, overwrite = true); draftOgg.delete() }
+        } else {
+            File(dir, "evening-${plan.day}.wav").also { AudioRecorder.writeWav(it, samples, AudioRecorder.SAMPLE_RATE) } // this phone can't encode Opus
         }
-        _state.update { it.copy(saveStep = 2) }
+        _state.update { it.copy(saveStep = 1) }
         val alarm = AlarmViewModel.alarmClip(app, plan.day)
-        SessionRepository(app).saveRecording(plan, clip.path, alarm?.path, pitch, mono)
+        // Usually done by now (it started when recording stopped); if not, save without it and fill it in below.
+        val early = if (pitched.isCompleted) pitched.await() else FloatArray(0)
+        repo.saveRecording(plan, clip.path, alarm?.path, early, Pitch.monotone(early))
+        SyncJob.runNow(app)
+        _state.update { it.copy(saveStep = 2) }
+        if (early.isEmpty()) {
+            // shortcut: if the app dies here the clip keeps an empty pitch graph until "Recalculate pitch" on its result.
+            val pitch = pitched.await()
+            repo.updatePitch(plan.day, pitch, Pitch.monotone(pitch))
+        }
     }
 
     override fun onCleared() {

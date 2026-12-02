@@ -1,6 +1,12 @@
 package com.wordalarm.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -161,16 +167,26 @@ fun CoachReportSection() {
     var note by remember { mutableStateOf<String?>(null) }
     val stored by produceState<CoachReports.Stored?>(null, reload) { value = withContext(Dispatchers.IO) { CoachReports.latest(context) } }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { open = !open },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         SectionTitle("Weekly coach report", Modifier.weight(1f))
-        stored?.let { s ->
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            if (open) "Hide coach report" else "Show coach report",
+            Modifier.padding(top = 16.dp),
+            tint = c.onSurfaceVariant,
+        )
+        if (open) stored?.let { s ->
             TextButton(onClick = { clipboard.setText(AnnotatedString(asText(s))) }, Modifier.padding(top = 16.dp)) {
                 Icon(AppIcons.Copy, null, Modifier.size(18.dp))
                 Text("Copy", Modifier.padding(start = 8.dp))
             }
         }
     }
-    Group(spacing = 14.dp) {
+    if (open) Group(spacing = 14.dp) {
         val s = stored
         if (s == null) {
             Text(

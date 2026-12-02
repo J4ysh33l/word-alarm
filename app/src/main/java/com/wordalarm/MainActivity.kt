@@ -24,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.wordalarm.alarm.AlarmActivity
 import com.wordalarm.alarm.AlarmService
 import com.wordalarm.evening.EveningScreen
@@ -52,6 +54,10 @@ class MainActivity : ComponentActivity() {
             AppTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
+                    // The keyboard outlives a focused field that leaves the screen, so hide it on every move.
+                    val keyboard = LocalSoftwareKeyboardController.current
+                    val focus = LocalFocusManager.current
+                    LaunchedEffect(screen) { focus.clearFocus(); keyboard?.hide() }
                     var resultDay by rememberSaveable { mutableStateOf("") }
                     var resultBack by rememberSaveable { mutableStateOf(Screen.HOME) }
                     if (openEvening) {
